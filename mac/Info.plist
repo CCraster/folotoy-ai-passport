@@ -6,16 +6,26 @@
   <key>CFBundleName</key><string>Passport Sync</string>
   <key>CFBundleExecutable</key><string>PassportSync</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>1.5.0</string>
-  <key>CFBundleShortVersionString</key><string>1.5.0</string>
+  <key>CFBundleVersion</key><string>1.6.10</string>
+  <key>CFBundleShortVersionString</key><string>1.6.10</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>PassportSupportsLoginQuery</key><true/>
   <key>LSUIElement</key><true/>
   <key>NSAppTransportSecurity</key>
-  <dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
+  <dict>
+    <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
+    <key>NSAllowsLocalNetworking</key><true/>
+    <key>NSExceptionDomains</key>
+    <dict>
+      <key>10.0.0.0/8</key><dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>
+      <key>172.16.0.0/12</key><dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>
+      <key>192.168.0.0/16</key><dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>
+      <key>169.254.0.0/16</key><dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>
+    </dict>
+  </dict>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>打开同一网络内的 AI Passport，导出和恢复卡片资料。</string>
+  <string>在局域网配置 AI Passport、管理备份和更新固件。</string>
   <key>NSBluetoothAlwaysUsageDescription</key>
-  <string>通过蓝牙把 Codex 剩余额度和任务状态同步到你的 AI Passport。</string>
+  <string>通过蓝牙同步 Codex 与 Gemini 额度和任务，并更新 AI Passport 固件。</string>
 </dict></plist>

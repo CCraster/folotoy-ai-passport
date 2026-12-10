@@ -1,87 +1,81 @@
 # Passport 口袋伙伴
 
-把 AI Passport 变成随身身份卡、六槽全屏相册、像素小城和声控跑酷。搭配 Passport Sync，可在卡片上查看 Codex 剩余额度、重置卡和任务进度，并在任务完成时收到提示。
+把 AI Passport 变成随身效率桌面伴侣：在卡片上同屏查看 Codex 与 Gemini 剩余额度、任务进度与完成/待确认双音色提醒，还能听城市电台、展示自定义身份卡与六槽全屏相册、欣赏三套像素城市动画并玩声控跑酷游戏。搭配 Mac 伴侣应用 Passport Sync，可在 macOS 菜单栏一眼看余量、点击展开详情，并支持蓝牙 / Wi-Fi 无线更新固件与配置备份恢复。
 
-<img src="docs/screenshots/01-cover.png" width="320" alt="Passport 口袋伙伴封面，展示喵喵快递和 Codex 大字版">
+<img src="docs/screenshots/01-cover.png" width="320" alt="Passport 口袋伙伴封面，展示 Codex 与 Gemini 同屏额度、城市电台和 Mac 状态栏实时余量">
 
 ## 功能
 
-### 身份卡
+### Codex + Gemini 双 AI 额度与提醒
 
-在手机或电脑的设置网页里编辑头像和三段文字，分别填写名字、副标题和介绍。三段文字用不同字号和颜色。选头像时可拖动位置和缩放，确认裁剪后保存到卡片，离线也能展示。
-
-### 全屏相册
-
-最多保存 **6 张照片**。在「设置 → 连接 → 设备配置」打开「相册」，选择一个位置即可添加、替换或删除。上传时可拖动和缩放裁剪，网页也会标出卡片正在展示哪张。
-
-在卡片照片页短按确认，循环切换已保存的照片。换图时会短暂显示序号，随后回到纯照片的全屏画面。已保存的照片可离线查看，重启后会回到上次选中的那张。
-
-<img src="docs/screenshots/02-identity-photos.png" width="420" alt="身份卡与六槽相册界面预览">
-
-### Codex 额度 · 两种布局
-
-用 Passport Sync 和卡片蓝牙配对后，在 Codex 页**短按确认**切换布局。卡片会记住上次选中的布局。
+用 Passport Sync 与卡片蓝牙配对后，在额度页**短按确认**即可在详情版和大字版之间切换，卡片会记住上次选中的布局。
 
 | 详情版 | 大字版 |
 | --- | --- |
-| 查看各周期额度、进度条和重置时间，以及重置卡数量和最近到期时间。 | 放大剩余百分比，仍显示额度周期、重置时间、状态栏及底部导航。只有一个额度周期时用大号数字，两个周期时上下排列。 |
+| 同屏展示 Codex 与 Gemini 的 `5h` / `7d` 剩余额度、进度条、含星期的重置时间，以及 Codex 重置卡数量与最近到期时间。 | 放大核心剩余百分比，同时保留双方进行中任务数、重置时间与底部导航。 |
 
-<img src="docs/screenshots/03-codex.png" width="420" alt="以同一组示例额度对比 Codex 详情版和大字版">
+- **双音色与双弹窗提醒**：任务完成时弹出绿色提示并播放清脆三音旋律；当对话等待你确认或做选择时，弹出橙色铃铛提示并播放 `D6` 清脆双敲叮叮声。可在「显示与声音 → 任务完成提示音」中开关、试听并调节音量。
+- **单服务自动适配**：Mac 端与机身端均支持双向解耦，仅安装或启用 Codex 或 Gemini 其中一个时，自动切换为单服务全屏展示。
+- **本机与远端任务统计**：除本机活跃会话外，还可在 Passport Sync 中配置只读 SSH 主机，同步统计远端开发机上的活跃任务与完成提醒。
 
-卡片会显示进行中的任务数，也能在任务完成时提示。可在「显示与声音 → 任务完成提示音」开关声音、试听，并选择跟随系统音量或单独调整。
+<img src="docs/screenshots/02-ai-quota-device.png" width="420" alt="Codex 与 Gemini 详情版和大字版对比，以及任务完成与等待确认双提醒">
 
-### 像素动画 · 三个场景
+### 身份卡、六槽全屏相册与城市电台
 
-<img src="docs/screenshots/04-scenes.png" width="420" alt="三个像素动画场景，像素街角、林间公园和灯塔海湾">
+- **身份卡**：在手机或电脑的配置网页里编辑头像与三段文字（名字、副标题、简介），支持拖动与缩放裁剪，保存后离线也能展示。
+- **六槽全屏相册**：最多保存 **6 张照片**。在照片页短按确认循环换图，重启后自动回到上次选中的照片。
+- **城市电台**：从「更多」菜单进入，联网后可自动定位或选择七座城市电台，显示实时音频频谱与频道信息；长按上键收藏常听频道（最多 **10 个收藏**），并支持独立电台音量、自动息屏与定时停止播放。
 
-动画页**短按确认**依次切换像素街角、林间公园和灯塔海湾。切换时，场景名会在右侧竖排显示约两秒。动画铺满屏幕，顶部叠加时间、连接状态和电量。校时后，背景会随本地时间切换白天、黄昏和夜晚。重启后仍会使用上次选中的场景。
+<img src="docs/screenshots/03-identity-radio.png" width="420" alt="身份卡、六槽全屏相册与城市电台实时频谱界面预览">
 
-### 喵喵快递
+### 像素动画与喵喵快递
 
-从动画页按下键进入「游戏」，短按确认开始。用短声跳过矮箱和推车，把声音拖长可以在半空伸爪跨缝。短跳落到雨棚可捡鱼，再跳一次过缝。首次完成教学后，之后开局直接跑无尽路线。经过快递站会增加送达数，猫继续跑。跑得越远，障碍组合越紧凑。
+- **三套像素城市动画**：在动画页**短按确认**依次切换像素街角、林间公园和灯塔海湾；校时后背景会随本地时间自动切换白天、黄昏与夜晚光线，重启记住上次场景。顶部状态栏支持同步显示时间、月日、星期、连接状态与电量。
+- **喵喵快递声控游戏**：从「更多」菜单进入，短声跳过矮箱和推车，拖长声音可在半空伸爪跨缝，落到雨棚可捡鱼干。首次教学完成后直接跑无尽夜市，每局有一次救援机会并记录最远距离。
 
-游戏中短按确认暂停或继续，长按回封面。正式路线每局有一次救援，第二次掉落结算并记下最远距离。声音的强度和时长用于控制，普通人声也可能触发。
+<img src="docs/screenshots/04-scenes-game.png" width="420" alt="三套像素城市动画与喵喵快递声控游戏画面">
 
-<img src="docs/screenshots/05-game.png" width="420" alt="喵喵快递封面、雨棚落点和长声跨缝">
+### Mac 伴侣应用 Passport Sync
 
-以上画面由 v1.4.1 固件界面渲染。头像、照片和状态数据为示例。
+Passport Sync 驻留在 macOS 菜单栏，即使卡片关闭或休眠，也能在 Mac 上独立刷新并实时查看本机与远端 SSH 的双 AI 额度与任务进度。
 
-v1.4.1 修复了「任务完成提示音」详情页中文标题显示方框的问题。
+- **菜单栏自定义显示**：支持双行数值（同时显示 `5h% / 7d%`）、迷你进度条或仅图标三种样式。
+- **点击展开毛玻璃详情浮窗**：直观展示 Codex 与 Gemini 卡片进度条、含星期的重置时间、重置卡、AI 点数与任务状态，点击外部或按 `Esc` 自动收起；右键点击图标可直达全部管理入口。
+- **蓝牙 / Wi-Fi 无线固件更新与备份恢复**：无需反复插线即可无线升级固件（自动校验并重连），并支持一键导出与恢复身份卡、相册与设备设置。
 
-### 中英文与设备配置
+<img src="docs/screenshots/05-mac-companion.png" width="420" alt="Mac 伴侣应用 Passport Sync 菜单栏与烟熏毛玻璃详情浮窗示意图">
 
-在机身「设置 → 设备管理 → 语言」或配置页「设备管理 → 设备语言」选择中文或 English。卡片重启后保留所选语言。Mac 应用可以在「应用设置 → 界面语言」独立选择跟随系统、简体中文或 English，并通过「设备配置…」打开同一设备配置页。
+以上画面由 `v1.8.7` 固件界面渲染与 `Passport Sync v1.6.10` 示例数据生成。头像、照片与额度数据均为示例。
 
-「存储」显示固件占用、应用分区余量和相册用量。像素小城背景按行无损压缩，发布构建所用的应用分区仍为 3 MiB。
+### 中英文与设备管理
 
-### 开机音乐与备份恢复
-
-开机音乐可以选内置旋律，也可以在设置网页上传乐谱并试听。在网页「设备管理 → 备份与恢复」或 Passport Sync 菜单栏的「备份与恢复…」里，可以导出或恢复身份卡、照片和常用设置。
+在机身「设置 → 通用 → 语言」或配置页「设备管理 → 设备语言」可切换中文与 English，重启后保留。开机音乐支持内置旋律与自定义乐谱上传试听。「关于本机」可查看固件版本、存储分区与相册占用。
 
 ## 下载与刷入
 
-在 [v1.4.1 发布页](https://github.com/CCraster/folotoy-ai-passport/releases/tag/v1.4.1) 下载所需文件。
+在 [v1.8.7 发布页](https://github.com/CCraster/folotoy-ai-passport/releases/tag/v1.8.7) 下载所需文件：
 
 | 文件 | 用途 |
 | --- | --- |
-| `FoloToy-AI-Passport-full.bin` | AI Passport 的完整固件，从地址 `0x0` 刷入 |
-| `Passport-Sync-v1.5.0-macOS-arm64.zip` | 可选的 Apple 芯片 Mac 同步应用 |
-| `SHA256SUMS` | 校验两个下载文件 |
+| `FoloToy-AI-Passport-full.bin` | AI Passport 完整固件，首次安装从地址 `0x0` 刷入 |
+| `Passport-Firmware-OTA.bin` | 应用分区升级包，供已安装用户通过 Passport Sync 蓝牙 / Wi-Fi 无线更新 |
+| `Passport-Sync-v1.6.10-macOS-arm64.zip` | 可选的 Apple 芯片 Mac 伴侣应用（macOS 13+，临时签名、未经 Apple 公证） |
+| `SHA256SUMS` | 校验全部发布文件 |
 
-刷入会替换当前玩法，已有设置和资料可能被覆盖。请先通过当前玩法的导出功能另存重要资料，并保留设备背面的原厂恢复二维码。用 Chrome 或 Edge 打开 [FoloToy 本地玩法安装工具](https://ai-passport.folotoy.cn/tools/web-flasher/)，选择下载的 `.bin`，给卡片开机并用 USB 数据线连接，再按工具提示安装。手动使用 esptool 时，将完整固件写到 `0x0`。需要恢复默认玩法时，使用你自己设备背面的二维码和 [FoloToy 原厂恢复说明](https://ai-passport.folotoy.cn/guides/restore-factory-firmware/)。
+首次刷入会替换当前玩法，已有设置与资料可能被覆盖，请先备份重要资料并妥善保留设备背面的原厂恢复二维码。用 Chrome 或 Edge 打开 [FoloToy 本地玩法安装工具](https://ai-passport.folotoy.cn/tools/web-flasher/)，选择 `FoloToy-AI-Passport-full.bin`，连接 USB 数据线按提示安装；使用 `esptool` 手动刷写时写入地址 `0x0`。若已有旧版 Passport 固件，建议先用备份功能导出资料，再通过 Passport Sync 无线更新 `Passport-Firmware-OTA.bin` 或重新刷入完整包后一键恢复。需要恢复默认玩法时，请参考 [FoloToy 原厂恢复说明](https://ai-passport.folotoy.cn/guides/restore-factory-firmware/)。
 
 ## 第一次使用
 
-- 用上下键切换身份卡、照片、Codex、动画和游戏。照片、额度和动画页短按确认分别切换照片、额度布局和场景。
-- 长按确认进入设置。打开「连接 → 设备配置」后，同一局域网可扫码直接进入。卡片未联网时，先扫机身热点二维码加入热点，再扫网页二维码。
-- 在配置页编辑身份资料、上传最多六张照片、调整开机音乐和备份资料。配置完成后，在卡片上长按确认退出设备配置。
+- 用上下键切换身份卡、相册、AI 额度、像素动画与「更多」（含喵喵快递与城市电台）。短按确认可在相册、额度布局与像素场景间循环切换。
+- 长按确认进入设置。打开「连接 → 设备配置」后，同一局域网可扫码直达网页；卡片未联网时，先扫机身热点二维码加入热点，再扫网页二维码。
+- 在配置页编辑身份资料、上传最多六张照片、调整开机音乐与备份资料；完成后长按确认退出设备配置。
 
-## 在卡片上看 Codex 额度
+## 安装 Mac 伴侣应用
 
-Mac 预览 ZIP 可直接解压安装，应用采用临时签名，未经 Apple 公证。先在 Mac 安装并登录 Codex CLI，再按[Passport Sync 安装说明](MAC-INSTALL.zh-CN.md)首次打开和蓝牙配对。说明同时提供源码安装方式。
+Apple 芯片 Mac 可直接下载 `Passport-Sync-v1.6.10-macOS-arm64.zip` 解压安装（临时签名、未经 Apple 公证），也支持从源码构建。详细首次打开、蓝牙配对、双服务连接与无线更新步骤见 [Passport Sync 安装说明](MAC-INSTALL.zh-CN.md)。
 
 ## 从源码构建固件
 
-激活 [ESP-IDF 5.5.3](https://docs.espressif.com/projects/esp-idf/en/v5.5.3/esp32c3/get-started/index.html)，在项目根目录运行 `make test` 和 `make build`。宿主测试需要 C 编译器和 Node.js。合并镜像可以在 `firmware/` 运行 `idf.py merge-bin -o build/FoloToy-AI-Passport-full.bin` 生成。
+激活 [ESP-IDF 5.5.3](https://docs.espressif.com/projects/esp-idf/en/v5.5.3/esp32c3/get-started/index.html)，在项目根目录运行 `make test` 和 `make build`（宿主测试需要 C 编译器和 Node.js）。合并完整镜像可在 `firmware/` 运行 `idf.py merge-bin -o build/FoloToy-AI-Passport-full.bin` 生成。
 
-封面是固件界面的渲染预览。保留的第三方许可见 [FoloToy BSP](firmware/components/bsp/LICENSE) 和[字库](firmware/main/fonts/OFL.txt)。
+界面截图由固件 LVGL 预览渲染生成。保留的第三方许可见 [FoloToy BSP](firmware/components/bsp/LICENSE) 和[字库](firmware/main/fonts/OFL.txt)。

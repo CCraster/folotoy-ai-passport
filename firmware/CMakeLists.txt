@@ -1,4 +1,17 @@
 cmake_minimum_required(VERSION 3.16)
 set(IDF_TARGET esp32c3)
+# 使用 IDF 自带的 Git 依赖跟踪，提交后自动重配版本号，避免增量构建沿用旧提交。
+find_package(Git QUIET)
+include($ENV{IDF_PATH}/tools/cmake/third_party/GetGitRevisionDescription.cmake)
+if(GIT_FOUND)
+    get_git_head_revision(passport_refspec passport_revision "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+if(passport_revision)
+    string(SUBSTRING "${passport_revision}" 0 7 passport_revision)
+else()
+    set(passport_revision "unknown")
+endif()
+# 拒收使用旧分区和存储规则的同名应用。
+set(PROJECT_VER "ota1-${passport_revision}")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(folotoy_passport)

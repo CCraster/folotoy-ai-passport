@@ -26,6 +26,7 @@ esp_err_t network_set_enabled(bool enabled);
 network_status_t network_status(void);
 // 只读开关时避免把完整扫描列表复制到调用栈。
 bool network_enabled(void);
+bool network_connected(void);
 bool network_hotspot_active(void);
 esp_err_t network_open(bool force_hotspot);
 void network_close(void);

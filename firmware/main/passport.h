@@ -57,7 +57,7 @@ static inline const char *ui_text(const char *zh, const char *en)
     return passport_language() == PASSPORT_EN ? en : zh;
 }
 // 这些值参与页面记忆。显示顺序独立于存储编号。
-enum { BADGE, PHOTO, QUOTA, SETTINGS, CITY, GAME };
+enum { BADGE, PHOTO, QUOTA, SETTINGS, CITY, GAME, RADIO };
 typedef enum { PIXEL_STREET, PIXEL_PARK, PIXEL_HARBOR, PIXEL_SCENE_COUNT } pixel_scene_t;
 enum { PREF_PAGE = 1, PREF_BRIGHTNESS = 2, PREF_VOLUME = 4, PREF_SLEEP = 8, PREF_POWER = 16, PREF_DEEP_SLEEP = 32,
        PREF_SCENE = 64, PREF_QUOTA_VIEW = 128,
@@ -88,10 +88,41 @@ typedef struct {
     bool tasks_known;
     bool quota_failed;
     bool completed;
+    bool needs_input;
+    bool disabled;
 } sync_status_t;
 
+typedef struct {
+    uint32_t updated_at;
+    quota_window_t windows[2];
+    uint32_t credits;
+    bool configured;
+    bool quota_failed;
+    bool credits_known;
+} agy_quota_snapshot_t;
+
+typedef struct {
+    uint8_t active;
+    bool configured;
+    bool tasks_known;
+    bool completed;
+    bool needs_input;
+} agy_sync_status_t;
+
+enum {
+    COMPLETION_NONE,
+    COMPLETION_CODEX,
+    COMPLETION_CODEX_INPUT,
+    COMPLETION_GEMINI,
+    COMPLETION_GEMINI_INPUT,
+};
+
 #define SYNC_STATUS_BYTES 3
+#define AGY_QUOTA_BYTES 24
+#define AGY_STATUS_BYTES 4
 bool decode_sync_status(const uint8_t *packet, size_t length, sync_status_t *out);
+bool decode_agy_quota_packet(const uint8_t *packet, size_t length, agy_quota_snapshot_t *out);
+bool decode_agy_status(const uint8_t *packet, size_t length, agy_sync_status_t *out);
 
 typedef struct {
     uint32_t total;
@@ -171,3 +202,6 @@ int quota_passkey(void);
 quota_snapshot_t quota_snapshot(void);
 reset_snapshot_t quota_resets(void);
 sync_status_t quota_sync_status(int64_t *completion_until);
+agy_quota_snapshot_t agy_quota_snapshot(void);
+agy_sync_status_t agy_quota_sync_status(void);
+uint8_t quota_completion_source(void);

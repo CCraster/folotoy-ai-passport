@@ -1,2 +1,2 @@
-"NSLocalNetworkUsageDescription" = "Connect to your AI Passport on the local network to configure it and manage backups.";
-"NSBluetoothAlwaysUsageDescription" = "Sync Codex quota and task status to your AI Passport over Bluetooth.";
+"NSLocalNetworkUsageDescription" = "Configure your AI Passport, manage backups, and update firmware over the local network.";
+"NSBluetoothAlwaysUsageDescription" = "Sync Codex quota and tasks, and update your AI Passport firmware over Bluetooth.";

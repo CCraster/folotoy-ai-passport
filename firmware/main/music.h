@@ -37,12 +37,18 @@ bool music_completion_enabled(void);
 esp_err_t music_set_completion_enabled(bool enabled);
 uint8_t music_completion_volume(void);
 esp_err_t music_set_completion_volume(uint8_t volume);
+// 实时调节先更新运行值，持久化由界面合并提交。
+void music_apply_completion_volume(uint8_t volume);
 esp_err_t music_preview_completion(void);
 void music_completion_chime(void);
+void music_attention_chime(void);
 void music_stop(void);
 void music_set_volume(uint8_t volume);
 uint8_t music_volume(void);
 void music_volume_sample(void);
+void music_radio_refresh(void);
+// 同一音频任务中压低电台并叠加完成提示音；返回该帧所需的硬件音量。
+uint8_t music_mix_radio(int16_t *pcm, size_t samples, uint32_t sample_rate);
 // 终端操作：等待播放退出并关闭 I2S，之后必须深睡或重启。
 esp_err_t music_prepare_deep_sleep(void);
 

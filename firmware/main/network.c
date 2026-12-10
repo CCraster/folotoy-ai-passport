@@ -23,6 +23,14 @@ static unsigned job; // 1=扫描，2=连接；与 connecting/scanning 在同一�
 static char candidate_ssid[33], candidate_password[65];
 static int64_t connect_deadline;
 
+bool network_connected(void)
+{
+    portENTER_CRITICAL(&lock);
+    bool connected = state.ip != 0;
+    portEXIT_CRITICAL(&lock);
+    return connected;
+}
+
 static void message(network_message_t result, bool error)
 {
     portENTER_CRITICAL(&lock);

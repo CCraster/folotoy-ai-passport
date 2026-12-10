@@ -6,6 +6,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// 沿用 codec-dev 的默认曲线：0..100 对应 -50..0 dB；0 的数字静音由播放层处理。
+#define BSP_AUDIO_VOLUME_RANGE_DB 50.0f
+
 // 初始化 codec 与 I2S。内部会调 bsp_i2c_init()(幂等),无需外部先调。成功调用可重复；
 // 失败会释放本次已创建的 codec 接口和 I2S channel，修正故障后可重试。
 esp_err_t bsp_audio_init(void);

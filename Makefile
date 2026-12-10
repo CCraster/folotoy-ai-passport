@@ -1,6 +1,7 @@
 .DEFAULT_GOAL := check
 
-.PHONY: check build test
+.PHONY: check build test check-ui test-radio
+CMAKE ?= cmake
 
 test:
 	@mkdir -p .agent/local/tests
@@ -35,6 +36,27 @@ test:
 build:
 	cd firmware && idf.py build
 	python3 tools/check_stack_budget.py firmware/build
+	@if [ -d docs/community-preview ]; then $(MAKE) check-ui; fi
+	$(MAKE) test-radio
+
+test-radio:
+	@mkdir -p .agent/local/tests
+	$(CC) -std=c11 -Wall -Wextra -Werror -Wno-deprecated-declarations -fsanitize=address,undefined \
+		-c "$(IDF_PATH)/components/json/cJSON/cJSON.c" -o .agent/local/tests/radio-cjson.o
+	$(CC) -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined \
+		-I firmware/main -I "$(IDF_PATH)/components/json/cJSON" tests/test_radio_catalog.c \
+		firmware/main/radio_catalog.c .agent/local/tests/radio-cjson.o -lm -o .agent/local/tests/radio-catalog
+	.agent/local/tests/radio-catalog
+	$(CC) -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined \
+		-I tests/stubs -I firmware/main -I "$(IDF_PATH)/components/json/cJSON" tests/test_radio_favorites.c \
+		firmware/main/radio_catalog.c .agent/local/tests/radio-cjson.o -lm -o .agent/local/tests/radio-favorites
+	.agent/local/tests/radio-favorites
+
+check-ui:
+	$(CMAKE) -S docs/community-preview -B .agent/local/ui-check/build -DCMAKE_BUILD_TYPE=Release \
+		-DFETCHCONTENT_SOURCE_DIR_LVGL="$(CURDIR)/firmware/managed_components/lvgl__lvgl"
+	$(CMAKE) --build .agent/local/ui-check/build --parallel 8
+	cd .agent/local/ui-check/build && ctest --output-on-failure
 
 check:
 	@ports=$$(ioreg -r -n 'USB JTAG/serial debug unit' -l -w0 | awk -F '"' '/"IOCalloutDevice".*\/dev\/cu\.usbmodem/ { print $$4 }' | sort -u); \

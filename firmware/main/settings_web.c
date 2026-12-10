@@ -1,5 +1,6 @@
 #include "passport.h"
 #include "music.h"
+#include "firmware_update.h"
 #include "network.h"
 #include "web_code.h"
 #include "web_peer.h"
@@ -368,6 +369,69 @@ static esp_err_t get_device(httpd_req_t *req)
     return httpd_resp_sendstr(req, json);
 }
 
+static esp_err_t get_firmware(httpd_req_t *req)
+{
+    if (!permitted(req)) return ESP_OK;
+    char id[FIRMWARE_ID_BYTES * 2 + 1];
+    const uint8_t *bytes = firmware_update_running_id();
+    if (!bytes) {
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        return httpd_resp_sendstr(req, "Firmware is still starting");
+    }
+    for (size_t i = 0; i < FIRMWARE_ID_BYTES; ++i) snprintf(id + i * 2, 3, "%02x", bytes[i]);
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_sendstr(req, id);
+}
+
+static esp_err_t put_firmware(httpd_req_t *req)
+{
+    if (!permitted(req)) return ESP_OK;
+    char type[32];
+    if (httpd_req_get_hdr_value_str(req, "Content-Type", type, sizeof type) != ESP_OK ||
+        strcmp(type, "application/octet-stream"))
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Expected application/octet-stream");
+    esp_err_t err = firmware_update_begin(FIRMWARE_WIFI, req->content_len);
+    if (err == ESP_ERR_INVALID_STATE) {
+        httpd_resp_set_status(req, "409 Conflict");
+        return httpd_resp_sendstr(req, "Firmware update already in progress");
+    }
+    if (err != ESP_OK) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, esp_err_to_name(err));
+
+    char fallback[FIRMWARE_CHUNK_BYTES];
+    size_t capacity = 8192;
+    char *allocated = NULL;
+    for (; capacity > sizeof fallback; capacity /= 2) {
+        allocated = firmware_update_alloc_buffer(capacity);
+        if (allocated) break;
+    }
+    char *buffer = allocated ? allocated : fallback;
+    ESP_LOGI("ota", "Wi-Fi OTA receive buffer: %u bytes", (unsigned)capacity);
+    size_t remaining = req->content_len;
+    const int64_t deadline = esp_timer_get_time() + 180000000;
+    while (remaining && esp_timer_get_time() < deadline) {
+        size_t chunk = remaining < capacity ? remaining : capacity;
+        size_t filled = 0;
+        while (filled < chunk && esp_timer_get_time() < deadline) {
+            int count = httpd_req_recv(req, buffer + filled, chunk - filled);
+            if (count <= 0) break;
+            filled += count;
+        }
+        if (filled != chunk) break;
+        err = firmware_update_write(FIRMWARE_WIFI, buffer, filled);
+        if (err != ESP_OK) break;
+        remaining -= filled;
+    }
+    free(allocated);
+    if (!remaining && err == ESP_OK) err = firmware_update_finish(FIRMWARE_WIFI);
+    else {
+        firmware_update_abort(FIRMWARE_WIFI);
+        if (err == ESP_OK) err = ESP_ERR_TIMEOUT;
+    }
+    if (err != ESP_OK) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, esp_err_to_name(err));
+    httpd_resp_set_status(req, "202 Accepted");
+    return httpd_resp_sendstr(req, "Firmware verified; reboot pending");
+}
+
 static bool json_integer(const cJSON *object, const char *key, int min, int max, int *out)
 {
     const cJSON *value = cJSON_GetObjectItemCaseSensitive(object, key);
@@ -646,6 +710,8 @@ esp_err_t web_open(bool force_hotspot)
         {"/music/stop", HTTP_POST, stop_music, NULL},
         {"/device", HTTP_GET, get_device, NULL},
         {"/device", HTTP_POST, put_device, NULL},
+        {"/firmware", HTTP_GET, get_firmware, NULL},
+        {"/firmware", HTTP_POST, put_firmware, NULL},
     };
     config.max_uri_handlers = sizeof routes / sizeof routes[0];
     esp_err_t err = httpd_start(&server, &config);

@@ -1,2 +1,2 @@
-"NSLocalNetworkUsageDescription" = "打开同一网络内的 AI Passport，配置设备并管理备份。";
-"NSBluetoothAlwaysUsageDescription" = "通过蓝牙把 Codex 剩余额度和任务状态同步到你的 AI Passport。";
+"NSLocalNetworkUsageDescription" = "在局域网配置 AI Passport、管理备份和更新固件。";
+"NSBluetoothAlwaysUsageDescription" = "通过蓝牙同步 Codex 额度和任务，并更新 AI Passport 固件。";

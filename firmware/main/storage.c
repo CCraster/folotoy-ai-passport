@@ -6,6 +6,7 @@
 #include <string.h>
 #include "esp_log.h"
 #include "esp_attr.h"
+#include "esp_flash.h"
 #include "esp_partition.h"
 #include "esp_rom_crc.h"
 #include "esp_timer.h"
@@ -49,10 +50,15 @@ static void decode_display(passport_preferences_t *settings, uint8_t tag, size_t
         scene_code == 0 || scene_code > PIXEL_SCENE_COUNT) return;
     settings->scene = scene_code - 1;
     settings->quota_focus = (tag & DISPLAY_FOCUS) != 0;
-    if ((tag & CITY_PAGE_CURRENT) && settings->page == QUOTA) settings->page = CITY;
-    if ((tag & CITY_PAGE_RETURN) && settings->return_page == QUOTA) settings->return_page = CITY;
-    if (!(tag & GAME_PAGE_CURRENT) && settings->page == QUOTA) settings->page = GAME;
-    if (!(tag & GAME_PAGE_RETURN) && settings->return_page == QUOTA) settings->return_page = GAME;
+    // 动画位和游戏位的组合记忆电台；回退到旧固件时该组合显示动画页，偏好仍有效。
+    if (settings->page == QUOTA) {
+        if (tag & CITY_PAGE_CURRENT) settings->page = tag & GAME_PAGE_CURRENT ? CITY : RADIO;
+        else if (!(tag & GAME_PAGE_CURRENT)) settings->page = GAME;
+    }
+    if (settings->return_page == QUOTA) {
+        if (tag & CITY_PAGE_RETURN) settings->return_page = tag & GAME_PAGE_RETURN ? CITY : RADIO;
+        else if (!(tag & GAME_PAGE_RETURN)) settings->return_page = GAME;
+    }
 }
 
 _Static_assert(offsetof(passport_profile_t, subtitle) == 340, "Keep existing profile fields at their stored offsets");
@@ -61,6 +67,7 @@ _Static_assert(BADGE_BYTES <= 0x30000, "Identity image and portrait must fit one
 enum {
     JPEG_SLOTS = 8, LEGACY_PHOTO_SLOTS = 4,
     PHOTO_SLOT_BYTES = PHOTO_JPEG_LIMIT * 2, BADGE_SLOT_BYTES = 0x30000, ASSETS_BYTES = 0x100000,
+    OLD_ASSETS_ADDRESS = 0x500000, ASSETS_ADDRESS = 0x680000, FLASH_SECTOR = 4096,
 };
 static const char album_key[] = "photo_album_v2";
 static const char legacy_album_key[] = "photo_album_v1";
@@ -141,6 +148,36 @@ static esp_err_t load_album(void)
 
 static void migrate_legacy_photos(void);
 
+static esp_err_t migrate_asset_partition(void)
+{
+    uint8_t migrated;
+    esp_err_t err = nvs_get_u8(operations, "assets_moved", &migrated);
+    if (err != ESP_ERR_NVS_NOT_FOUND) return err;
+
+    bool has_assets = profile.badge || saved_album.slots[saved_album.selected];
+    if (has_assets) {
+        uint8_t *buffers = malloc(2 * FLASH_SECTOR);
+        if (!buffers) return ESP_ERR_NO_MEM;
+        uint8_t *copy = buffers + FLASH_SECTOR;
+        // OTA remains disabled until every sector is verified and the marker is committed.
+        for (size_t offset = 0; offset < ASSETS_BYTES; offset += FLASH_SECTOR) {
+            err = esp_flash_read(NULL, buffers, OLD_ASSETS_ADDRESS + offset, FLASH_SECTOR);
+            if (err == ESP_OK) err = esp_partition_read(assets, offset, copy, FLASH_SECTOR);
+            if (err != ESP_OK) break;
+            if (!memcmp(buffers, copy, FLASH_SECTOR)) continue;
+            err = esp_partition_erase_range(assets, offset, FLASH_SECTOR);
+            if (err == ESP_OK) err = esp_partition_write(assets, offset, buffers, FLASH_SECTOR);
+            if (err == ESP_OK) err = esp_partition_read(assets, offset, copy, FLASH_SECTOR);
+            if (err == ESP_OK && memcmp(buffers, copy, FLASH_SECTOR)) err = ESP_ERR_INVALID_CRC;
+            if (err != ESP_OK) break;
+        }
+        free(buffers);
+        if (err != ESP_OK) return err;
+    }
+    err = nvs_set_u8(operations, "assets_moved", 1);
+    return err == ESP_OK ? nvs_commit(operations) : err;
+}
+
 static esp_err_t clear_namespace(const char *name)
 {
     nvs_handle_t handle;
@@ -161,7 +198,7 @@ static esp_err_t resume_maintenance(void)
     if (err != ESP_OK) return err;
     if (action != MAINTENANCE_FORGET_MAC && action != MAINTENANCE_RESET) return ESP_ERR_INVALID_ARG;
     if (action == MAINTENANCE_RESET) {
-        if (assets->address != 0x500000 || assets->size != 0x100000) return ESP_ERR_INVALID_SIZE;
+        if (assets->address != ASSETS_ADDRESS || assets->size != ASSETS_BYTES) return ESP_ERR_INVALID_SIZE;
         err = esp_partition_erase_range(assets, 0, assets->size);
         if (err == ESP_OK) err = clear_namespace("passport_v1");
     }
@@ -184,7 +221,7 @@ esp_err_t storage_init(void)
     esp_err_t err = nvs_flash_init();
     if (err != ESP_OK) return err;
     assets = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x40, "assets");
-    if (!assets || assets->size < ASSETS_BYTES) return ESP_ERR_NOT_FOUND;
+    if (!assets || assets->address != ASSETS_ADDRESS || assets->size != ASSETS_BYTES) return ESP_ERR_NOT_FOUND;
     err = nvs_open("passport_ops", NVS_READWRITE, &operations);
     if (err != ESP_OK) return err;
     err = resume_maintenance();
@@ -203,6 +240,8 @@ esp_err_t storage_init(void)
     err = nvs_get_blob(settings, "profile", &profile, &size);
     if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) return err;
     err = load_album();
+    if (err != ESP_OK) return err;
+    err = migrate_asset_partition();
     if (err != ESP_OK) return err;
     uint8_t blob[sizeof saved_preferences];
     size = sizeof blob;
@@ -275,11 +314,13 @@ esp_err_t update_preferences(unsigned mask, const passport_preferences_t *value)
     if (preferences_merge(&next, &saved_preferences, value, mask)) {
         passport_preferences_t compatible = next;
         uint8_t city = 0;
-        if (compatible.page == CITY) { compatible.page = QUOTA; city |= CITY_PAGE_CURRENT; }
-        if (compatible.return_page == CITY) { compatible.return_page = QUOTA; city |= CITY_PAGE_RETURN; }
+        if (compatible.page == CITY || compatible.page == RADIO) { compatible.page = QUOTA; city |= CITY_PAGE_CURRENT; }
+        if (compatible.return_page == CITY || compatible.return_page == RADIO) { compatible.return_page = QUOTA; city |= CITY_PAGE_RETURN; }
         uint8_t tag = DISPLAY_TAG;
         if (compatible.page == GAME) { compatible.page = QUOTA; tag &= ~GAME_PAGE_CURRENT; }
         if (compatible.return_page == GAME) { compatible.return_page = QUOTA; tag &= ~GAME_PAGE_RETURN; }
+        if (next.page == RADIO) tag &= ~GAME_PAGE_CURRENT;
+        if (next.return_page == RADIO) tag &= ~GAME_PAGE_RETURN;
         uint8_t blob[sizeof compatible];
         memcpy(blob, &compatible, sizeof blob);
         blob[DISPLAY_BYTE] = tag != DISPLAY_TAG || city || next.scene != PIXEL_STREET || next.quota_focus

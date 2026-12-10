@@ -5,24 +5,48 @@ struct RemoteTaskSnapshot: Decodable {
     let active: UInt8
     let observedAt: TimeInterval
     let latestCompletionAt: TimeInterval?
+    let latestCompletionNeedsInput: Bool?
+    let agyActive: UInt8?
+    let agyLatestCompletionAt: TimeInterval?
+    let agyLatestCompletionNeedsInput: Bool?
+
+    init(active: UInt8, observedAt: TimeInterval, latestCompletionAt: TimeInterval?,
+         latestCompletionNeedsInput: Bool? = nil,
+         agyActive: UInt8? = nil, agyLatestCompletionAt: TimeInterval? = nil,
+         agyLatestCompletionNeedsInput: Bool? = nil) {
+        self.active = active
+        self.observedAt = observedAt
+        self.latestCompletionAt = latestCompletionAt
+        self.latestCompletionNeedsInput = latestCompletionNeedsInput
+        self.agyActive = agyActive
+        self.agyLatestCompletionAt = agyLatestCompletionAt
+        self.agyLatestCompletionNeedsInput = agyLatestCompletionNeedsInput
+    }
+
+    var agyProjection: RemoteTaskSnapshot? {
+        guard let agyActive else { return nil }
+        return RemoteTaskSnapshot(active: agyActive, observedAt: observedAt,
+                                  latestCompletionAt: agyLatestCompletionAt,
+                                  latestCompletionNeedsInput: agyLatestCompletionNeedsInput)
+    }
 }
 
 struct RemoteCompletionCursor {
     private var lastCompletionAt: TimeInterval?
 
-    mutating func consume(_ snapshot: RemoteTaskSnapshot?) -> Bool {
+    mutating func consume(_ snapshot: RemoteTaskSnapshot?) -> (completed: Bool, needsInput: Bool) {
         guard let snapshot else {
             lastCompletionAt = nil
-            return false
+            return (false, false)
         }
         guard let lastCompletionAt else {
             // Baseline from the remote clock so an old completion is never replayed on connect.
             self.lastCompletionAt = max(snapshot.observedAt, snapshot.latestCompletionAt ?? 0)
-            return false
+            return (false, false)
         }
-        guard let completedAt = snapshot.latestCompletionAt, completedAt > lastCompletionAt else { return false }
+        guard let completedAt = snapshot.latestCompletionAt, completedAt > lastCompletionAt else { return (false, false) }
         self.lastCompletionAt = completedAt
-        return true
+        return (true, snapshot.latestCompletionNeedsInput == true)
     }
 }
 

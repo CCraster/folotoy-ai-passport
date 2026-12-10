@@ -463,8 +463,11 @@ esp_err_t bsp_audio_set_format(uint32_t hz, uint8_t bits, uint8_t ch) {
 
     // ⚠ open 之后【不要】手动覆写 ES8311 的时钟分频寄存器(REG01~06):
     //   驱动已按采样率与 MCLK 精确算好,覆写会导致 ADC/DAC 时序错乱、录音回放全是杂音。
-    //   这里只设麦克风模拟 PGA 增益。
-    r = esp_codec_dev_set_in_gain(s_dev, 30.0f);
+    //   音量曲线沿用原默认值并显式固定，供混音层按分贝换算相对增益。
+    esp_codec_dev_vol_map_t volume_map[] = {{0, -BSP_AUDIO_VOLUME_RANGE_DB}, {100, 0.0f}};
+    esp_codec_dev_vol_curve_t volume_curve = {.vol_map = volume_map, .count = 2};
+    r = esp_codec_dev_set_vol_curve(s_dev, &volume_curve);
+    if (r == ESP_CODEC_DEV_OK) r = esp_codec_dev_set_in_gain(s_dev, 30.0f);
     if (r == ESP_CODEC_DEV_OK) r = esp_codec_dev_set_out_vol(s_dev, s_volume);
     if (r != ESP_CODEC_DEV_OK || s_io_error != ESP_CODEC_DEV_OK) {
         e = ESP_FAIL;

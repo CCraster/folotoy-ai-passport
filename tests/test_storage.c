@@ -3,9 +3,12 @@
 #include <stdlib.h>
 #include "../firmware/main/storage.c"
 
-static esp_partition_t flash_partition = {.address = 0x500000, .size = 0x100000};
+static esp_partition_t flash_partition = {.address = ASSETS_ADDRESS, .size = ASSETS_BYTES};
 static uint8_t flash[0x100000];
+static uint8_t legacy_flash[ASSETS_BYTES];
 static bool pending_exists;
+static bool assets_moved;
+static size_t fail_copy_at = ASSETS_BYTES;
 static uint8_t pending_action;
 static unsigned cleared_user, cleared_bonds, erased_assets;
 static esp_err_t erase_error, commit_error;
@@ -99,6 +102,11 @@ esp_err_t nvs_get_u8(nvs_handle_t handle, const char *key, uint8_t *out)
       return ESP_OK;
   }
   if (handle==1 && !strcmp(key,"ble_off")) { if(!ble_exists)return ESP_ERR_NVS_NOT_FOUND; *out=ble_flag;return ESP_OK; }
+  if (handle == 2 && !strcmp(key, "assets_moved")) {
+      if (!assets_moved) return ESP_ERR_NVS_NOT_FOUND;
+      *out = 1;
+      return ESP_OK;
+  }
   assert(handle == 2 && !strcmp(key, "pending")); if (!pending_exists) return ESP_ERR_NVS_NOT_FOUND; *out = pending_action; return ESP_OK; }
 esp_err_t nvs_set_u8(nvs_handle_t handle, const char *key, uint8_t value)
 { if (handle == 1 && !strcmp(key, "language")) {
@@ -111,6 +119,7 @@ esp_err_t nvs_set_u8(nvs_handle_t handle, const char *key, uint8_t value)
       return ESP_OK;
   }
   if(handle==1 && !strcmp(key,"ble_off")) { ble_exists=true;ble_flag=value;return ESP_OK; }
+  if (handle == 2 && !strcmp(key, "assets_moved")) { assets_moved = !commit_error; return ESP_OK; }
   assert(handle == 2 && !strcmp(key, "pending")); pending_exists = true; pending_action = value; return ESP_OK; }
 esp_err_t nvs_get_u32(nvs_handle_t handle, const char *key, uint32_t *out)
 {
@@ -140,6 +149,20 @@ esp_err_t esp_partition_write(const esp_partition_t *p, size_t offset, const voi
 {
     assert(p == &flash_partition && offset + size <= sizeof flash);
     memcpy(flash + offset, data, size);
+    return ESP_OK;
+}
+esp_err_t esp_partition_read(const esp_partition_t *p, size_t offset, void *data, size_t size)
+{
+    assert(p == &flash_partition && offset + size <= sizeof flash);
+    memcpy(data, flash + offset, size);
+    return ESP_OK;
+}
+esp_err_t esp_flash_read(void *chip, void *data, uint32_t address, uint32_t size)
+{
+    assert(!chip && address >= OLD_ASSETS_ADDRESS && address + size <= OLD_ASSETS_ADDRESS + ASSETS_BYTES);
+    size_t offset = address - OLD_ASSETS_ADDRESS;
+    if (offset == fail_copy_at) return ESP_FAIL;
+    memcpy(data, legacy_flash + offset, size);
     return ESP_OK;
 }
 esp_err_t esp_partition_mmap(const esp_partition_t *p, size_t offset, size_t size, int type, const void **out, esp_partition_mmap_handle_t *handle)
@@ -327,6 +350,15 @@ int main(void)
     assert(update_preferences(PREF_PAGE, &state) == ESP_OK);
     assert(saved_blob[0] == SETTINGS && saved_blob[3] == QUOTA);
     assert(storage_init() == ESP_OK && preferences_snapshot().return_page == GAME);
+    state.page = RADIO;
+    state.return_page = RADIO;
+    assert(update_preferences(PREF_PAGE, &state) == ESP_OK);
+    assert(saved_blob[0] == QUOTA && saved_blob[3] == QUOTA);
+    // 旧固件先识别动画位，仍得到合法页面；新固件识别组合位并恢复电台。
+    assert((saved_blob[7] & 3) == 3 && !(saved_blob[7] & 0x60));
+    assert(storage_init() == ESP_OK);
+    assert(preferences_snapshot().page == RADIO && preferences_snapshot().return_page == RADIO);
+    assert(preferences_snapshot().scene == PIXEL_PARK);
     assert(!load_meow_tutorial());
     commit_error = ESP_FAIL;
     assert(save_meow_tutorial() == ESP_FAIL && !load_meow_tutorial());
@@ -360,13 +392,27 @@ int main(void)
     erase_error = ESP_OK;
     flash_partition.address = 0x356000;
     assert(resume_maintenance() == ESP_ERR_INVALID_SIZE && pending_exists && !erased_assets);
-    flash_partition.address = 0x500000;
+    flash_partition.address = ASSETS_ADDRESS;
     memset(flash, 0x42, sizeof flash);
     assert(resume_maintenance() == ESP_OK && !pending_exists);
     assert(erased_assets == 1 && cleared_user == 1 && cleared_bonds == 2);
     for (size_t i = 0; i < sizeof flash; ++i) assert(flash[i] == 0xff);
     assert(resume_maintenance() == ESP_OK && erased_assets == 1);
     assert(schedule_maintenance(9) == ESP_ERR_INVALID_ARG);
+    assets_moved = false;
+    profile.badge = 1;
+    memset(legacy_flash, 0x42, sizeof legacy_flash);
+    fail_copy_at = FLASH_SECTOR;
+    assert(migrate_asset_partition() == ESP_FAIL && !assets_moved && flash[0] == 0x42);
+    fail_copy_at = ASSETS_BYTES;
+    commit_error = ESP_FAIL;
+    assert(migrate_asset_partition() == ESP_FAIL && !assets_moved);
+    commit_error = ESP_OK;
+    assert(migrate_asset_partition() == ESP_OK && assets_moved && !memcmp(flash, legacy_flash, sizeof flash));
+    flash[0] = 0x56;
+    assert(migrate_asset_partition() == ESP_OK && flash[0] == 0x56);
+    assert(cleared_bonds == 2 && cleared_user == 1);
+    profile.badge = 0;
     test_photo_album();
     assert(passport_language() == PASSPORT_ZH);
     assert(save_language(PASSPORT_EN) == ESP_OK);

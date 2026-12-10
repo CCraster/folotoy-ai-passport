@@ -10,7 +10,7 @@ revision=$(git rev-parse HEAD)
 if ! git diff --quiet -- . ../firmware; then revision="$revision-dirty"; fi
 /usr/libexec/PlistBuddy -c "Add :PassportSourceCommit string $revision" "$bundle/Contents/Info.plist"
 xcrun swiftc -target "$(uname -m)-apple-macosx13.0" -module-cache-path "$PWD/build/cache" -warnings-as-errors -O \
-  ManagementApp.swift AppLanguage.swift BackupWindow.swift Brand.swift PassportUI.swift PassportSync.swift QuotaData.swift CodexClient.swift CodexTasks.swift RemoteTasks.swift QuotaTests.swift \
+  ManagementApp.swift AppLanguage.swift BackupWindow.swift Brand.swift PassportUI.swift PassportSync.swift FirmwareUpdate.swift QuotaData.swift CodexClient.swift AntigravityClient.swift CodexTasks.swift RemoteTasks.swift QuotaTests.swift \
   -o "$bundle/Contents/MacOS/PassportSync"
 "$bundle/Contents/MacOS/PassportSync" --self-test
 cat Brand.swift tools/MakeIcon.swift > build/MakeIcon.swift

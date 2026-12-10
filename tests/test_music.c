@@ -11,6 +11,14 @@ passport_language_t passport_language(void) { return PASSPORT_ZH; }
 static audio_command_t queued;
 static unsigned pending, writes, stop_after, mute_after, fail_after;
 static bool audible;
+static bool audio_sleeping;
+static bool radio_playing_fixture;
+static uint8_t radio_volume_fixture = 40;
+uint8_t radio_volume(void) { return radio_volume_fixture; }
+bool radio_audio_wanted(void) { return false; }
+bool radio_audio_playing(void) { return radio_playing_fixture; }
+void radio_audio_run(bool (*interrupted)(void)) { (void)interrupted; }
+void radio_audio_idle(void) {}
 static unsigned mic_reads;
 static bool mic_fail;
 static esp_err_t commit_error;
@@ -62,8 +70,9 @@ esp_err_t nvs_set_u8(nvs_handle_t handle, const char *key, uint8_t value)
 esp_err_t nvs_commit(nvs_handle_t handle) { (void)handle; return commit_error; }
 const char *esp_err_to_name(esp_err_t err) { (void)err; return "test error"; }
 esp_err_t bsp_audio_init(void) { return ESP_OK; }
-esp_err_t bsp_audio_set_format(uint32_t hz, uint8_t bits, uint8_t ch) { assert(hz == 16000 && bits == 16 && ch == 1); return ESP_OK; }
-esp_err_t bsp_audio_wake(void) { return ESP_OK; }
+esp_err_t bsp_audio_set_format(uint32_t hz, uint8_t bits, uint8_t ch)
+{ assert(!audio_sleeping && hz == 16000 && bits == 16 && ch == 1); return ESP_OK; }
+esp_err_t bsp_audio_wake(void) { audio_sleeping = false; return ESP_OK; }
 esp_err_t bsp_audio_read(void *pcm, size_t bytes, uint32_t timeout_ms)
 {
     assert(bytes == MEOW_PCM_SAMPLES * sizeof(int16_t) && timeout_ms <= 50);
@@ -78,7 +87,7 @@ esp_err_t bsp_audio_read(void *pcm, size_t bytes, uint32_t timeout_ms)
     }
     return ESP_OK;
 }
-esp_err_t bsp_audio_sleep(void) { return ESP_OK; }
+esp_err_t bsp_audio_sleep(void) { audio_sleeping = true; return ESP_OK; }
 esp_err_t bsp_audio_prepare_deep_sleep(void) { return ESP_OK; }
 void bsp_audio_set_volume(uint8_t percent) { assert(percent <= 100); applied_volume = percent; }
 esp_err_t bsp_audio_write(const void *data, size_t bytes)
@@ -132,6 +141,7 @@ int main(void)
     assert(music_game_capture(true) == ESP_OK && pending);
     uint32_t session = queued.capture_session;
     pending = 0;
+    bsp_audio_sleep();
     assert(capture_meow(session) == ESP_OK && mic_reads == 40);
     assert(!music_game_voice().ready);
     assert(capture_meow(session) == ESP_OK && mic_reads == 40);
@@ -165,6 +175,7 @@ int main(void)
     music_completion_chime();
     assert(pending && queued.volume == 30 && !music_volume());
     pending = writes = 0;
+    bsp_audio_sleep();
     assert(play_score(&queued) == ESP_OK && applied_volume == 30 && writes > 2);
     assert(music_set_completion_volume(0) == ESP_OK && !pending);
     music_set_volume(40);
@@ -172,6 +183,10 @@ int main(void)
     assert(!pending);
     assert(music_set_completion_volume(MUSIC_VOLUME_FOLLOW) == ESP_OK);
     assert(music_init(40) == ESP_OK && music_completion_volume() == MUSIC_VOLUME_FOLLOW);
+    music_apply_completion_volume(55);
+    assert(music_completion_volume()==55 && task_volume_value==MUSIC_VOLUME_FOLLOW);
+    assert(music_set_completion_volume(55)==ESP_OK && task_volume_value==55);
+    assert(music_set_completion_volume(MUSIC_VOLUME_FOLLOW)==ESP_OK);
     boot_music_config_t config = music_config();
     music_score_t score;
     for (size_t i = 0; i < MUSIC_PRESET_COUNT; ++i) { config.selection = i; assert(music_validate(&config, &score)); }
@@ -220,5 +235,52 @@ int main(void)
     assert(play_score(&command) == ESP_OK && writes == 2 && !music_volume());
     writes = mute_after = 0; fail_after = 2; music_set_volume(40);
     assert(play_score(&command) == ESP_FAIL && writes == 2);
-    puts("Music tests passed: RTTTL, preview, independent/follow volume, persistence, mute and cancellation.");
+    // 完成提示音叠加在连续 PCM 上，保留播放任务，随后恢复原音频和硬件音量。
+    pending = 0; fail_after = 0; radio_playing_fixture = true;
+    music_set_volume(40); completion_volume = MUSIC_VOLUME_FOLLOW;
+    assert(music_preview_completion() == ESP_OK && !interrupt_radio());
+    int16_t radio_pcm[512];
+    bool tone_heard = false;
+    for (unsigned frame = 0; frame < 45; ++frame) {
+        for (unsigned i = 0; i < 512; ++i) radio_pcm[i] = 12000;
+        assert(music_mix_radio(radio_pcm, 512, 44100) == 40);
+        for (unsigned i = 0; i < 512; ++i) {
+            assert(abs(radio_pcm[i]) <= 18000);
+            tone_heard |= radio_pcm[i] != 4200 && radio_pcm[i] != 12000;
+        }
+    }
+    assert(tone_heard && overlay.note == overlay.count && radio_pcm[511] == 12000);
+    // 在 codec 的分贝曲线上保持独立音量，提示前后硬件增益稳定。
+    radio_volume_fixture = 25; music_set_volume(60);
+    for (unsigned i = 0; i < 512; ++i) radio_pcm[i] = 12000;
+    assert(music_mix_radio(radio_pcm, 512, 16000) == 60);
+    assert(radio_pcm[0] >= 1598 && radio_pcm[0] <= 1602);
+    assert(music_preview_completion() == ESP_OK && !interrupt_radio());
+    for (unsigned i = 0; i < 512; ++i) radio_pcm[i] = 12000;
+    assert(music_mix_radio(radio_pcm, 512, 16000) == 60);
+    assert(radio_pcm[0] >= 558 && radio_pcm[0] <= 562);
+    for (unsigned frame = 0; frame < 30; ++frame) {
+        for (unsigned i = 0; i < 512; ++i) radio_pcm[i] = 12000;
+        assert(music_mix_radio(radio_pcm, 512, 16000) == 60);
+    }
+    assert(overlay.note == overlay.count && radio_pcm[511] >= 1598 && radio_pcm[511] <= 1602);
+    radio_volume_fixture = 0;
+    assert(music_mix_radio(radio_pcm, 512, 16000) == 0);
+    for (unsigned i = 0; i < 512; ++i) assert(!radio_pcm[i]);
+    assert(music_preview_completion() == ESP_OK && !interrupt_radio());
+    music_set_volume(0);
+    assert(music_mix_radio(radio_pcm, 512, 16000) == 0 && overlay.note == overlay.count);
+    radio_volume_fixture = 40;
+    // 系统音量变化不修改电台的独立音量。
+    music_set_volume(0);
+    assert(music_mix_radio(radio_pcm, 512, 16000) == 40);
+    // 独立提示音量可在系统与电台均静音时播放。
+    radio_volume_fixture = 0;
+    music_set_volume(0); completion_volume = 80;
+    assert(music_preview_completion() == ESP_OK && !interrupt_radio());
+    memset(radio_pcm, 0, sizeof radio_pcm);
+    assert(music_mix_radio(radio_pcm, 512, 16000) == 80);
+    assert(radio_pcm[100] != 0);
+    music_stop(); assert(interrupt_radio() && has_interrupted_command);
+    puts("Music tests passed: RTTTL, preview, volume, persistence, mute, cancellation and radio mixing.");
 }

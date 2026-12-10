@@ -30,22 +30,26 @@ final class BackupWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         entry.placeholderString = appText("例如 http://192.168.1.10", "For example, http://192.168.1.10")
         while PassportDialog(title: destination.title, detail: detail, content: entry,
                              confirm: appText("打开", "Open"), cancel: appText("取消", "Cancel")).run() {
-            let value = entry.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            let url = URLComponents(string: value.contains("://") ? value : "http://" + value)
-            if let url, url.scheme == "http", let host = url.host,
-               url.user == nil, url.password == nil, url.port == nil,
-               url.path.isEmpty || url.path == "/", isCardHost(host) {
-                return url.url
-            }
+            if let url = cardAddress(entry.stringValue) { return url }
             entry.removeFromSuperview()
             detail = appText("请输入卡片屏幕上显示的局域网 IPv4 网址。", "Enter the local IPv4 address shown on your Passport.")
         }
         return nil
     }
 
+    static func cardAddress(_ address: String) -> URL? {
+        let value = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URLComponents(string: value.contains("://") ? value : "http://" + value),
+              url.scheme == "http", let host = url.host, isCardHost(host),
+              url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil,
+              url.path.isEmpty || url.path == "/" else { return nil }
+        return url.url
+    }
+
     private static func isCardHost(_ host: String) -> Bool {
-        let octets = host.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
-        guard octets.count == 4 else { return false }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        let octets = parts.compactMap { UInt8($0) }
+        guard octets.count == 4, octets.map(String.init).joined(separator: ".") == host else { return false }
         return octets[0] == 10 || (octets[0] == 192 && octets[1] == 168)
             || (octets[0] == 172 && (16...31).contains(octets[1]))
             || (octets[0] == 169 && octets[1] == 254)
