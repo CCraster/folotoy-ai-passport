@@ -281,6 +281,15 @@ final class AntigravityTaskJournal {
         return value.isEmpty ? nil : value
     }
 
+    private static func stripToolHeaders(_ text: String) -> Substring {
+        var rest = text[...]
+        while rest.hasPrefix("Created At: ") || rest.hasPrefix("Completed At: ") {
+            guard let newline = rest.firstIndex(of: "\n") else { return "" }
+            rest = rest[rest.index(after: newline)...]
+        }
+        return rest
+    }
+
     private func inspectTail(_ file: URL, size: UInt64) -> TailState? {
         guard size > 0, let handle = try? FileHandle(forReadingFrom: file) else { return nil }
         defer { try? handle.close() }
@@ -291,19 +300,25 @@ final class AntigravityTaskJournal {
             let lines = chunk.split(separator: 10, omittingEmptySubsequences: true)
             var last: Step?
             var openTasks: Set<String> = []
-            // 顺序扫描尾段，配对追踪尚未结束的后台命令与子 Agent，避免“发进度并等待回调”时误报完成。
+            var openSubagents: Set<String> = []
+            // 顺序扫描尾段：后台命令与子 Agent 分开追踪，防止后台命令的「still running after 60s」心跳通过 sender= 误清 openTasks。
             for slice in lines {
                 guard let step = try? decoder.decode(Step.self, from: Data(slice)) else { continue }
                 last = step
-                if step.type == "GENERIC", step.status == "RUNNING", let content = step.content,
-                   let taskID = Self.extractMatch(content, prefix: "Tool is running as a background task with task id: ",
-                                                  terminators: .whitespacesAndNewlines) {
-                    openTasks.insert(taskID)
-                } else if step.type == "GENERIC", let content = step.content,
-                          content.contains("Created the following subagent:"),
-                          let subagentID = Self.extractMatch(content, prefix: "\"conversationId\": \"",
-                                                             terminators: CharacterSet(charactersIn: "\"\n\r")) {
-                    openTasks.insert(subagentID)
+                if step.type == "GENERIC", step.status == "RUNNING", let content = step.content {
+                    let body = Self.stripToolHeaders(content)
+                    if body.hasPrefix("Tool is running as a background task with task id: "),
+                       let taskID = Self.extractMatch(String(body), prefix: "Tool is running as a background task with task id: ",
+                                                      terminators: .whitespacesAndNewlines) {
+                        openTasks.insert(taskID)
+                    }
+                } else if step.type == "GENERIC", step.status == "DONE", let content = step.content {
+                    let body = Self.stripToolHeaders(content)
+                    if body.hasPrefix("Created the following subagent:\n{"),
+                       let subagentID = Self.extractMatch(String(body), prefix: "\"conversationId\": \"",
+                                                          terminators: CharacterSet(charactersIn: "\"\n\r")) {
+                        openSubagents.insert(subagentID)
+                    }
                 } else if step.type == "SYSTEM_MESSAGE", let content = step.content {
                     if let taskID = Self.extractMatch(content, prefix: "Task id \"",
                                                       terminators: CharacterSet(charactersIn: "\"\n\r")) {
@@ -311,15 +326,16 @@ final class AntigravityTaskJournal {
                     }
                     if let senderID = Self.extractMatch(content, prefix: "sender=",
                                                         terminators: .whitespacesAndNewlines) {
-                        openTasks.remove(senderID)
+                        openSubagents.remove(senderID)
                     }
                 } else if step.status == "ERROR" || step.status == "CANCELLED" || step.status == "CANCELED" {
                     // 对话被中止时清理遗留后台标记，避免长期卡在“进行中”。
                     openTasks.removeAll()
+                    openSubagents.removeAll()
                 }
             }
             guard let last else { return nil }
-            return TailState(last: last, hasOpenBackgroundTask: !openTasks.isEmpty)
+            return TailState(last: last, hasOpenBackgroundTask: !openTasks.isEmpty || !openSubagents.isEmpty)
         } catch { return nil }
     }
 

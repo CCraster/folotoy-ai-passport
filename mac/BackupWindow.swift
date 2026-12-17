@@ -26,8 +26,7 @@ final class BackupWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         var detail = appText(
             "请让 Mac 和卡片连接同一局域网。在卡片进入「设置 → 连接 → 设备配置」，输入屏幕上的网址和访问码。也可以让 Mac 加入卡片的临时热点。",
             "Connect your Mac and Passport to the same network. On the Passport, open Settings → Connections → Device Setup, then enter the URL and access code shown there. You can also join the Passport hotspot on this Mac.")
-        let entry = NSTextField(string: "")
-        entry.placeholderString = appText("例如 http://192.168.1.10", "For example, http://192.168.1.10")
+        let entry = PassportUI.inputField(placeholder: appText("例如 http://192.168.1.10", "For example, http://192.168.1.10"))
         while PassportDialog(title: destination.title, detail: detail, content: entry,
                              confirm: appText("打开", "Open"), cancel: appText("取消", "Cancel")).run() {
             if let url = cardAddress(entry.stringValue) { return url }
@@ -70,11 +69,11 @@ final class BackupWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         updateTitle()
         PassportUI.style(window)
         let root = window.contentView!
-        let header = PassportUI.card([heading], inset: 12)
-        let stack = PassportUI.column([header, web], spacing: 12)
+        let header = PassportUI.card([heading], inset: PassportUI.Space.card)
+        let stack = PassportUI.column([header, web], spacing: PassportUI.Space.section)
         header.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         web.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        PassportUI.fill(stack, in: root, inset: 16)
+        PassportUI.fill(stack, in: root, inset: PassportUI.Space.window)
         window.minSize = NSSize(width: 480, height: 390)
         window.delegate = self
         window.isReleasedWhenClosed = false

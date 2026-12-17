@@ -632,8 +632,36 @@ static void format_compact_window(lv_obj_t *item, quota_window_t window, time_t 
     }
     struct tm reset = local_clock(window.reset_at);
     if (window.minutes >= 1440) {
-        lv_label_set_text_fmt(item, "%s · %02d/%02d(%s)", dur, reset.tm_mon + 1,
-                              reset.tm_mday, weekday_name(reset.tm_wday));
+        // 省略中间点符号，在 208 px 卡片宽度下同时容纳周期、月日、星期、时分与 100% 右侧余量。
+        lv_label_set_text_fmt(item, "%s %02d/%02d(%s) %02d:%02d", dur, reset.tm_mon + 1,
+                              reset.tm_mday, weekday_name(reset.tm_wday), reset.tm_hour, reset.tm_min);
+    } else {
+        lv_label_set_text_fmt(item, "%s · %02d:%02d", dur, reset.tm_hour, reset.tm_min);
+    }
+}
+
+static void format_focus_compact_reset(lv_obj_t *item, quota_window_t window, bool single_window, time_t now)
+{
+    char dur[12];
+    format_compact_duration(dur, sizeof dur, window.minutes);
+    if (!window.reset_at) {
+        lv_label_set_text(item, single_window ? ui_text("待同步", "Pending") : dur);
+        return;
+    }
+    if (quota_window_expired(window.reset_at, now)) {
+        lv_label_set_text_fmt(item, single_window ? "%s" : "%s · %s",
+                              single_window ? ui_text("等待刷新", "Refresh") : dur,
+                              ui_text("待刷新", "Refresh"));
+        return;
+    }
+    struct tm reset = local_clock(window.reset_at);
+    if (single_window && window.minutes >= 1440) {
+        // 单窗口大卡上方已展示周期（如 7 天），底行直接显示含星期与具体时分的重置时间，留出右侧任务角标空间。
+        lv_label_set_text_fmt(item, "%02d/%02d(%s) %02d:%02d", reset.tm_mon + 1,
+                              reset.tm_mday, weekday_name(reset.tm_wday), reset.tm_hour, reset.tm_min);
+    } else if (window.minutes >= 1440) {
+        lv_label_set_text_fmt(item, "%s · %02d/%02d %02d:%02d", dur, reset.tm_mon + 1,
+                              reset.tm_mday, reset.tm_hour, reset.tm_min);
     } else {
         lv_label_set_text_fmt(item, "%s · %02d:%02d", dur, reset.tm_hour, reset.tm_min);
     }
@@ -731,8 +759,8 @@ static void render_focus_service_card(int y, const char *title, const quota_wind
         rounded_box(card, 12, 61, (w0.remaining * 184 + 99) / 100, 5, ink0, 2);
     lv_obj_t *reset = label(card, "", 12, 76, &passport_caption, MUTED);
     if (show_right) {
-        // 底行右侧展示绿色「进行中 N」或告警角标，左侧改用紧凑重置时间避免拥挤。
-        format_compact_window(reset, w0, now);
+        // 底行右侧展示绿色「进行中 N」或告警角标，左侧保留含具体时分的紧凑重置时间。
+        format_focus_compact_reset(reset, w0, !w1.minutes, now);
     } else if (!w0.reset_at) {
         lv_label_set_text(reset, ui_text("重置时间待同步", "Reset time pending"));
     } else if (!w1.minutes) {

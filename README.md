@@ -1,8 +1,23 @@
+<div align="center">
+
 # Passport 口袋伙伴
 
-把 AI Passport 变成随身效率桌面伴侣：在卡片上同屏查看 Codex 与 Gemini 剩余额度、任务进度与完成/待确认双音色提醒，还能听城市电台、展示自定义身份卡与六槽全屏相册、欣赏三套像素城市动画并玩声控跑酷游戏。搭配 Mac 伴侣应用 Passport Sync，可在 macOS 菜单栏一眼看余量、点击展开详情，并支持蓝牙 / Wi-Fi 无线更新固件与配置备份恢复。
+*把 AI Passport 变成随身效率桌面伴侣：同屏监控 Codex + Gemini 双 AI 额度、双音色任务提醒、城市电台、六槽相册、像素动画、声控跑酷与 macOS 无线伴侣。*
+
+[![FoloToy](https://img.shields.io/badge/FoloToy%20官网-玩法%20%232331-20e47c?style=for-the-badge)](https://ai-passport.folotoy.cn/plays/2331/)
+[![Platform](https://img.shields.io/badge/ESP32--C3-ESP--IDF%205.5%20%2B%20LVGL-1f2937?style=for-the-badge)](#从源码构建固件)
+[![macOS](https://img.shields.io/badge/macOS-Passport%20Sync-38bdf8?style=for-the-badge)](MAC-INSTALL.zh-CN.md)
+[![License](https://img.shields.io/badge/Code-MIT-3b82f6?style=for-the-badge)](LICENSE)
+
+[**下载固件与 Mac 伴侣**](https://github.com/CCraster/folotoy-ai-passport/releases) · [**Mac 安装指南**](MAC-INSTALL.zh-CN.md) · [**FoloToy 官网页**](https://ai-passport.folotoy.cn/plays/2331/) · [**在线电台演示**](https://craster.top/#passport)
+
+<br>
 
 <img src="docs/screenshots/01-cover.png" width="320" alt="Passport 口袋伙伴封面，展示 Codex 与 Gemini 同屏额度、城市电台和 Mac 状态栏实时余量">
+
+</div>
+
+---
 
 ## 功能
 
@@ -78,4 +93,9 @@ Apple 芯片 Mac 可直接下载 `Passport-Sync-v1.6.10-macOS-arm64.zip` 解压�
 
 激活 [ESP-IDF 5.5.3](https://docs.espressif.com/projects/esp-idf/en/v5.5.3/esp32c3/get-started/index.html)，在项目根目录运行 `make test` 和 `make build`（宿主测试需要 C 编译器和 Node.js）。合并完整镜像可在 `firmware/` 运行 `idf.py merge-bin -o build/FoloToy-AI-Passport-full.bin` 生成。
 
-界面截图由固件 LVGL 预览渲染生成。保留的第三方许可见 [FoloToy BSP](firmware/components/bsp/LICENSE) 和[字库](firmware/main/fonts/OFL.txt)。
+## 许可证与第三方致谢
+
+- **源代码**：采用 [MIT License](LICENSE) 开源，欢迎自由学习、编译与二次开发。
+- **原创素材**：原创像素动画、自定义旋律与宣传图版权归 **Craster** 所有；仅限随本项目体验与学习，商业复用需授权。
+- **第三方许可**：[FoloToy BSP (MIT)](firmware/components/bsp/LICENSE)、[嵌入式字库 (OFL 1.1)](firmware/main/fonts/OFL.txt)。
+- 界面截图由固件 LVGL 预览渲染生成，头像、照片与额度数据均为示例。

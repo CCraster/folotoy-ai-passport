@@ -20,55 +20,11 @@ private extension MenuBarDisplayStyle {
     }
 }
 
-// 用纯 NSView 承载毛玻璃图标按钮并归零 alignmentRectInsets，彻底避免不同 SF Symbol 外扩边距导致按钮高宽不一致。
-private final class GlassIconButton: NSView {
-    private let iconView = NSImageView()
-    private weak var target: AnyObject?
-    private let action: Selector
-    var isEnabled = true {
-        didSet { alphaValue = isEnabled ? 1.0 : 0.4 }
-    }
-
-    init(symbol: String, toolTip: String, target: AnyObject, action: Selector) {
-        self.target = target
-        self.action = action
-        super.init(frame: NSRect(x: 0, y: 0, width: 26, height: 26))
-        self.toolTip = toolTip
-        wantsLayer = true
-        layer?.cornerRadius = 7
-        layer?.backgroundColor = NSColor(white: 1, alpha: 0.10).cgColor
-        layer?.borderWidth = 1
-        layer?.borderColor = NSColor(white: 1, alpha: 0.14).cgColor
-        let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
-        iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: toolTip)?.withSymbolConfiguration(config)
-        iconView.contentTintColor = .labelColor
-        iconView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(iconView)
-        translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: 26),
-            heightAnchor.constraint(equalToConstant: 26),
-            iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
-            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override var intrinsicContentSize: NSSize { NSSize(width: 26, height: 26) }
-    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func mouseDown(with event: NSEvent) {
-        guard isEnabled else { return }
-        layer?.backgroundColor = NSColor(white: 1, alpha: 0.24).cgColor
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        layer?.backgroundColor = NSColor(white: 1, alpha: 0.10).cgColor
-        guard isEnabled else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        if bounds.contains(point), let target {
-            NSApp.sendAction(action, to: target, from: self)
+private extension MenuBarTaskIndicator {
+    var title: String {
+        switch self {
+        case .letterTint: return appText("字母变绿", "Green letter")
+        case .rowDot: return appText("每行独立绿点", "Per-row green dot")
         }
     }
 }
@@ -125,8 +81,15 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private var popoverCreditsLabel = NSTextField(labelWithString: "")
     private var popoverFooterLabel = NSTextField(labelWithString: "")
     private var popoverErrorLabel = NSTextField(wrappingLabelWithString: "")
-    private var popoverSyncButton: GlassIconButton?
+    private var popoverSyncButton: PassportIconButton?
     private var backupWindow: BackupWindow?
+    private var settingsWindow: NSWindow?
+    private var settingsLangPopup: NSPopUpButton?
+    private var settingsMenuStylePopup: NSPopUpButton?
+    private var settingsTaskIndicatorPopup: NSPopUpButton?
+    private var settingsCodexSummary: NSTextField?
+    private var settingsAgySummary: NSTextField?
+    private var settingsSSHSummary: NSTextField?
     private final class WindowRow {
         let container: NSStackView
         let titleLabel = NSTextField(labelWithString: "")
@@ -153,6 +116,8 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private var mainStack: NSStackView?
     private var codexCardView: NSStackView?
     private var geminiCardView: NSStackView?
+    private var statusPill: PassportStatusPill?
+    private var errorBanner: NSStackView?
     private var taskLabel = NSTextField(labelWithString: "—")
     private var agyTaskLabel = NSTextField(labelWithString: "—")
     private var connectionLabel = NSTextField(labelWithString: "—")
@@ -166,11 +131,11 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private var agyEmptyLabel = NSTextField(labelWithString: "")
     private var agyCreditsLabel = NSTextField(labelWithString: "—")
     private var agyCreditsNote = NSTextField(labelWithString: "")
-    private var loginSwitch: NSSwitch!
+    private var loginSwitch: NSSwitch?
     private var errorLabel = NSTextField(wrappingLabelWithString: "")
     private var runtimeLabel = NSTextField(labelWithString: "")
-    private var pauseButton: NSButton!
-    private var syncButton: NSButton!
+    private var pauseButton: PassportIconButton?
+    private var syncButton: PassportIconButton?
     private var lastDiagnostic = ""
     private var lockFD: Int32 = -1
     private var terminateSignal: DispatchSourceSignal?
@@ -218,9 +183,9 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     }
 
     private func requestCodexPath(current: String? = nil) -> String? {
-        let field = NSTextField(string: current ?? defaultCodexExecutable() ?? "")
-        field.placeholderString = "/opt/homebrew/bin/codex"
-        field.setAccessibilityLabel(appText("Codex CLI 路径", "Codex CLI path"))
+        let field = PassportUI.inputField(value: current ?? defaultCodexExecutable() ?? "",
+                                          placeholder: "/opt/homebrew/bin/codex",
+                                          accessibilityLabel: appText("Codex CLI 路径", "Codex CLI path"))
         let instructions = appText("填写 Codex CLI 完整路径以同步 Codex 额度、重置卡与任务；留空关闭 Codex 同步。", "Enter the full path to the Codex CLI to sync Codex quota, reset cards and tasks. Leave empty to disable.")
         var detail = instructions
         while PassportDialog(title: appText("连接 Codex CLI", "Connect Codex CLI"), detail: detail, content: field, confirm: appText("保存", "Save"), cancel: appText("取消", "Cancel")).run() {
@@ -253,15 +218,6 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         engine.changed = { [weak self] in self?.update() }
     }
 
-    private func divider(horizontal: Bool, translucent: Bool = false) -> NSView {
-        let line = NSView()
-        line.wantsLayer = true
-        line.layer?.backgroundColor = (translucent ? NSColor(white: 1, alpha: 0.12) : PassportUI.border).cgColor
-        if horizontal { line.heightAnchor.constraint(equalToConstant: 1).isActive = true }
-        else { line.widthAnchor.constraint(equalToConstant: 1).isActive = true }
-        return line
-    }
-
     // 同一服务的额度、补充资源与进行中任务聚合在一张宽卡内，保持就近归属。
     private func serviceCard(title: String, taskBadge: NSTextField, left: [NSView], right: [NSView],
                              rows: [WindowRow], bodyMinHeight: CGFloat) -> NSStackView {
@@ -270,21 +226,20 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         taskBadge.lineBreakMode = .byTruncatingMiddle
         taskBadge.widthAnchor.constraint(lessThanOrEqualToConstant: 360).isActive = true
         let titleRow = PassportUI.row([
-            PassportUI.label(title, size: 15, color: .labelColor, weight: .semibold),
+            PassportUI.label(title, size: 14, color: .labelColor, weight: .semibold),
             NSView(),
             taskBadge,
         ])
-        let hLine = divider(horizontal: true)
+        let hLine = PassportUI.divider(horizontal: true)
         let leftColumn = PassportUI.column(left, spacing: 10)
         let rightColumn = PassportUI.column(right, spacing: 8)
-        let vLine = divider(horizontal: false)
+        let vLine = PassportUI.divider(horizontal: false)
         let bodyRow = PassportUI.row([leftColumn, vLine, rightColumn], spacing: 18)
         bodyRow.alignment = .top
-        let card = PassportUI.card([titleRow, hLine, bodyRow], inset: 16)
-        card.spacing = 12
-        titleRow.widthAnchor.constraint(equalTo: card.widthAnchor, constant: -32).isActive = true
-        hLine.widthAnchor.constraint(equalTo: card.widthAnchor, constant: -32).isActive = true
-        bodyRow.widthAnchor.constraint(equalTo: card.widthAnchor, constant: -32).isActive = true
+        let card = PassportUI.card([titleRow, hLine, bodyRow], inset: PassportUI.Space.card, spacing: 12)
+        titleRow.widthAnchor.constraint(equalTo: card.widthAnchor, constant: -PassportUI.Space.card * 2).isActive = true
+        hLine.widthAnchor.constraint(equalTo: card.widthAnchor, constant: -PassportUI.Space.card * 2).isActive = true
+        bodyRow.widthAnchor.constraint(equalTo: card.widthAnchor, constant: -PassportUI.Space.card * 2).isActive = true
         leftColumn.widthAnchor.constraint(equalTo: rightColumn.widthAnchor).isActive = true
         for row in rows {
             row.container.widthAnchor.constraint(equalTo: leftColumn.widthAnchor).isActive = true
@@ -312,71 +267,95 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         agyCreditsNote = NSTextField(labelWithString: "")
         errorLabel = NSTextField(wrappingLabelWithString: "")
         runtimeLabel = NSTextField(labelWithString: "")
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 590),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 520),
                           styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "Passport Sync"; window.delegate = self; window.isReleasedWhenClosed = false
         window.titleVisibility = .hidden
         PassportUI.style(window)
         window.center()
         let content = window.contentView!
-        let stack = PassportUI.column([], spacing: 14)
+        let stack = PassportUI.column([], spacing: PassportUI.Space.section)
         mainStack = stack
         stack.translatesAutoresizingMaskIntoConstraints = false; content.addSubview(stack)
-        NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 26),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -26),
-            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 16)])
-        let mark = NSImageView(image: NSImage(size: NSSize(width: 40, height: 40), flipped: false) { rect in
-            drawPassportMark(in: rect.insetBy(dx: 2, dy: 2), color: accent); return true
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: PassportUI.Space.window),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -PassportUI.Space.window),
+            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
+        ])
+
+        // 顶部栏：品牌徽标 + 连接状态胶囊 + 轻量操作图标按钮（立即同步 / 暂停恢复 / 偏好设置）。
+        let mark = NSImageView(image: NSImage(size: NSSize(width: 34, height: 34), flipped: false) { rect in
+            drawPassportMark(in: rect.insetBy(dx: 1.5, dy: 1.5), color: accent); return true
         })
-        mark.widthAnchor.constraint(equalToConstant: 40).isActive = true
-        mark.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        connectionLabel.font = .systemFont(ofSize: 12, weight: .medium)
-        connectionLabel.textColor = accent
-        let heading = PassportUI.row([mark, PassportUI.column([PassportUI.label("Passport Sync", size: 25, color: .labelColor), PassportUI.label("FoloToy AI Passport", size: 11)], spacing: 3), NSView(), connectionLabel])
+        mark.widthAnchor.constraint(equalToConstant: 34).isActive = true
+        mark.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        let pill = PassportStatusPill()
+        statusPill = pill
+        let syncBtn = PassportIconButton(symbol: "arrow.clockwise", tooltip: appText("立即同步", "Sync Now"),
+                                         target: self, action: #selector(syncNow))
+        syncButton = syncBtn
+        let pauseBtn = PassportIconButton(symbol: "pause.fill", tooltip: appText("暂停同步", "Pause Sync"),
+                                          target: self, action: #selector(togglePause))
+        pauseButton = pauseBtn
+        let settingsBtn = PassportIconButton(symbol: "gearshape", tooltip: appText("偏好设置…", "Settings…"),
+                                             target: self, action: #selector(showAppSettings))
+        let brandText = PassportUI.column([
+            PassportUI.label("Passport Sync", size: 18, color: .labelColor, weight: .semibold),
+            PassportUI.label("FoloToy AI Passport", size: 11, color: .secondaryLabelColor),
+        ], spacing: 2)
+        let heading = PassportUI.row([mark, brandText, NSView(), pill, syncBtn, pauseBtn, settingsBtn], spacing: PassportUI.Space.control)
         stack.addArrangedSubview(heading); heading.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
-        resetLabel.font = .monospacedDigitSystemFont(ofSize: 30, weight: .medium); resetLabel.textColor = .labelColor
+        // 中部服务宽卡：Codex 与 Gemini 分别聚合额度、补充资源与进行中任务。
+        resetLabel.font = .monospacedDigitSystemFont(ofSize: 28, weight: .medium); resetLabel.textColor = .labelColor
         nextExpiryLabel.font = .systemFont(ofSize: 12); nextExpiryLabel.textColor = .labelColor
         expiryLabel.font = .systemFont(ofSize: 11); expiryLabel.textColor = .secondaryLabelColor
         expiryLabel.maximumNumberOfLines = 2
         let codexCard = serviceCard(
             title: "Codex",
             taskBadge: taskLabel,
-            left: [PassportUI.label(appText("剩余额度", "QUOTA LEFT"), size: 11), codexRows[0].container, codexRows[1].container, codexEmptyLabel],
-            right: [PassportUI.label(appText("可用重置卡", "RESET CARDS"), size: 11), resetLabel, nextExpiryLabel, expiryLabel],
+            left: [PassportUI.sectionTitle(appText("剩余额度", "QUOTA LEFT")), codexRows[0].container, codexRows[1].container, codexEmptyLabel],
+            right: [PassportUI.sectionTitle(appText("可用重置卡", "RESET CARDS")), resetLabel, nextExpiryLabel, expiryLabel],
             rows: codexRows,
-            bodyMinHeight: 112
+            bodyMinHeight: 106
         )
         codexCardView = codexCard
         stack.addArrangedSubview(codexCard); codexCard.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
-        agyCreditsLabel.font = .monospacedDigitSystemFont(ofSize: 30, weight: .medium); agyCreditsLabel.textColor = .labelColor
+        agyCreditsLabel.font = .monospacedDigitSystemFont(ofSize: 28, weight: .medium); agyCreditsLabel.textColor = .labelColor
         agyCreditsNote.font = .systemFont(ofSize: 11); agyCreditsNote.textColor = .secondaryLabelColor
         let geminiCard = serviceCard(
             title: "Gemini",
             taskBadge: agyTaskLabel,
-            left: [PassportUI.label(appText("剩余额度", "QUOTA LEFT"), size: 11), agyRows[0].container, agyRows[1].container, agyEmptyLabel],
-            right: [PassportUI.label(appText("AI 点数", "AI CREDITS"), size: 11), agyCreditsLabel, agyCreditsNote],
+            left: [PassportUI.sectionTitle(appText("剩余额度", "QUOTA LEFT")), agyRows[0].container, agyRows[1].container, agyEmptyLabel],
+            right: [PassportUI.sectionTitle(appText("AI 点数", "AI CREDITS")), agyCreditsLabel, agyCreditsNote],
             rows: agyRows,
-            bodyMinHeight: 96
+            bodyMinHeight: 92
         )
         geminiCardView = geminiCard
         stack.addArrangedSubview(geminiCard); geminiCard.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
-        syncButton = PassportUI.button(appText("立即同步", "Sync Now"), self, #selector(syncNow), primary: true)
-        pauseButton = PassportUI.button(appText("暂停同步", "Pause Sync"), self, #selector(togglePause))
-        syncLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular); syncLabel.textColor = .secondaryLabelColor
-        let actions = PassportUI.row([syncButton, pauseButton, NSView(), syncLabel], spacing: 10)
-        stack.addArrangedSubview(actions); actions.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        // 可折叠状态/固件进度提示条：无提示时完全隐藏不占空间。
+        errorLabel.font = .systemFont(ofSize: 12); errorLabel.textColor = PassportUI.warning
+        errorLabel.maximumNumberOfLines = 2
+        let banner = PassportUI.card([errorLabel], inset: 10, spacing: 0)
+        banner.layer?.cornerRadius = PassportUI.Corner.control
+        banner.layer?.backgroundColor = PassportUI.elevatedSurface.cgColor
+        errorLabel.widthAnchor.constraint(equalTo: banner.widthAnchor, constant: -20).isActive = true
+        banner.isHidden = true
+        errorBanner = banner
+        stack.addArrangedSubview(banner); banner.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
-        errorLabel.font = .systemFont(ofSize: 12); errorLabel.textColor = .systemOrange
-        errorLabel.maximumNumberOfLines = 2; stack.addArrangedSubview(errorLabel)
-        errorLabel.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        runtimeLabel.font = .systemFont(ofSize: 11); runtimeLabel.textColor = .tertiaryLabelColor
-        let setup = PassportUI.button(appText("设备配置…", "Device Setup…"), self, #selector(showDeviceSetup))
-        let firmware = PassportUI.button(appText("固件更新…", "Firmware Update…"), self, #selector(showFirmwareUpdate))
-        let settings = PassportUI.button(appText("应用设置…", "App Settings…"), self, #selector(showAppSettings))
-        let footer = PassportUI.row([runtimeLabel, NSView(), firmware, setup, settings])
+        // 底部统一工具栏：左侧时间与版本，右侧完整卡片管理入口（与右键菜单对齐）。
+        let bottomSep = PassportUI.divider(horizontal: true)
+        stack.addArrangedSubview(bottomSep); bottomSep.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        syncLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular); syncLabel.textColor = .secondaryLabelColor
+        runtimeLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular); runtimeLabel.textColor = .tertiaryLabelColor
+        let meta = PassportUI.column([syncLabel, runtimeLabel], spacing: 2)
+        let setup = PassportUI.button(appText("设备配置…", "Device Setup…"), self, #selector(showDeviceSetup), kind: .subtle, compact: true)
+        let backup = PassportUI.button(appText("备份恢复…", "Backup…"), self, #selector(showBackup), kind: .subtle, compact: true)
+        let firmware = PassportUI.button(appText("固件更新…", "Firmware…"), self, #selector(showFirmwareUpdate), kind: .subtle, compact: true)
+        let footer = PassportUI.row([meta, NSView(), setup, backup, firmware], spacing: PassportUI.Space.control)
         stack.addArrangedSubview(footer); footer.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
     }
     private func command(_ title: String, _ symbol: String, _ action: Selector) -> NSMenuItem {
@@ -390,6 +369,8 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let title = appText("管理", "Management")
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         let submenu = NSMenu(title: title)
+        // 子菜单必须显式关闭 autoenablesItems，否则从非激活态浮窗的「···」弹出时 AppKit 会自动将子项全部置灰。
+        submenu.autoenablesItems = false
         submenu.items = [
             command(appText("诊断信息", "Diagnostics"), "waveform.path", #selector(diagnostics)),
             .separator(),
@@ -415,8 +396,14 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         buildPopover()
     }
 
-    private func popoverIconButton(symbol: String, toolTip: String, action: Selector) -> GlassIconButton {
-        GlassIconButton(symbol: symbol, toolTip: toolTip, target: self, action: action)
+    private func popoverIconButton(symbol: String, toolTip: String, action: Selector) -> PassportIconButton {
+        PassportIconButton(
+            symbol: symbol, size: 26, iconSize: 12,
+            background: NSColor(white: 1, alpha: 0.10),
+            hoverBackground: NSColor(white: 1, alpha: 0.18),
+            border: NSColor(white: 1, alpha: 0.14),
+            tooltip: toolTip, target: self, action: action
+        )
     }
 
     // 生成九宫格圆角蒙版供 NSVisualEffectView 裁切底层模糊与阴影，彻底消除无边框窗口的 1px 直角外框。
@@ -514,7 +501,7 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
                 NSView(),
                 taskBadge,
             ], spacing: 8)
-            let sep = divider(horizontal: true, translucent: true)
+            let sep = PassportUI.divider(horizontal: true, translucent: true)
             let card = PassportUI.card([head, rowsStack, sep, extraLabel], inset: 12)
             card.spacing = 8
             card.layer?.cornerRadius = 12
@@ -780,14 +767,23 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         NSApp.setActivationPolicy(.regular); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showWindow(); return true }
+    private func updateActivationPolicyIfIdle() {
+        let mainVisible = window?.isVisible == true
+        let settingsVisible = settingsWindow?.isVisible == true
+        if !mainVisible && !settingsVisible && backupWindow == nil {
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+
     func windowWillClose(_ notification: Notification) {
-        if backupWindow == nil { NSApp.setActivationPolicy(.accessory) }
+        DispatchQueue.main.async { [weak self] in self?.updateActivationPolicyIfIdle() }
     }
 
     @objc private func showDeviceSetup() { showDevice(.setup) }
     @objc private func showBackup() { showDevice(.backup) }
 
     @objc private func showFirmwareUpdate() {
+        closePopover(animated: false)
         showWindow()
         if firmwareOperation != nil { return }
         let title = appText("固件更新", "Firmware Update")
@@ -804,10 +800,10 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let mode: FirmwareRequest.Transport = transport.indexOfSelectedItem == 0 ? .ble : .wifi
         var request = FirmwareRequest(transport: mode, path: image.path)
         if mode == .wifi {
-            let address = NSTextField(string: "")
-            address.placeholderString = "http://192.168.1.10"
-            let code = NSSecureTextField(string: "")
-            code.placeholderString = appText("六位访问码", "Six-digit access code")
+            let address = PassportUI.inputField(placeholder: "http://192.168.1.10",
+                                                accessibilityLabel: appText("卡片局域网地址", "Passport LAN address"))
+            let code = PassportUI.secureInputField(placeholder: appText("六位访问码", "Six-digit access code"),
+                                                   accessibilityLabel: appText("六位访问码", "Six-digit access code"))
             let detail = appText("打开卡片的「设备配置」并输入屏幕地址和访问码。已连接卡片热点时可留空访问码。",
                                  "Open Device Setup on the Passport and enter its address and access code. Leave the code blank when connected to its hotspot.")
             guard PassportDialog(title: title, detail: detail, content: PassportUI.column([address, code], spacing: 8),
@@ -867,6 +863,7 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     }
 
     private func showDevice(_ destination: BackupWindow.Destination) {
+        closePopover(animated: false)
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         if let backupWindow {
@@ -874,14 +871,14 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             return
         }
         guard let address = BackupWindow.requestAddress(destination) else {
-            if !window.isVisible { NSApp.setActivationPolicy(.accessory) }
+            updateActivationPolicyIfIdle()
             return
         }
         let backup = BackupWindow(address: address, destination: destination)
         backup.closed = { [weak self] in
             guard let self else { return }
             self.backupWindow = nil
-            if !self.window.isVisible { NSApp.setActivationPolicy(.accessory) }
+            self.updateActivationPolicyIfIdle()
         }
         backupWindow = backup
         backup.window.makeKeyAndOrderFront(nil)
@@ -889,63 +886,171 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationDidBecomeActive(_ notification: Notification) { if engine != nil { update() } }
 
-    @objc func showAppSettings() {
-        showWindow()
+    private func compactDisplayPath(_ path: String?) -> String {
+        guard let path, !path.isEmpty else { return appText("已关闭", "Disabled") }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let short = path.hasPrefix(home) ? "~" + path.dropFirst(home.count) : path
+        return appText("已启用 · \(short)", "Enabled · \(short)")
+    }
+
+    // 独立非模态偏好设置窗口：按「外观与菜单栏 / 数据与任务来源 / 启动与系统」三组卡片排布，选项即时生效。
+    private func buildSettingsWindow() {
+        let wasVisible = settingsWindow?.isVisible == true
+        let oldOrigin = settingsWindow?.frame.origin
+        settingsWindow?.delegate = nil
+        settingsWindow?.close()
+
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 480),
+                           styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        win.title = appText("偏好设置", "Settings")
+        win.titleVisibility = .hidden
+        win.delegate = self
+        win.isReleasedWhenClosed = false
+        PassportUI.style(win)
+
+        let heading = PassportUI.column([
+            PassportUI.label(appText("偏好设置", "Settings"), size: 18, color: .labelColor, weight: .semibold),
+            PassportUI.label(appText("外观与开关即时生效；应用语言与卡片语言分别保存。", "Appearance updates immediately; app and device languages are saved separately."), size: 12),
+        ], spacing: 3)
+
+        // 分组 1：外观与菜单栏
         let language = NSPopUpButton()
         language.addItems(withTitles: AppLanguage.allCases.map(\.title))
-        language.selectItem(at: AppLanguage.allCases.firstIndex(of: AppLanguage.saved()) ?? 0)
+        language.target = self; language.action = #selector(settingsLanguageChanged(_:))
+        settingsLangPopup = language
+
         let menuStyle = NSPopUpButton()
         menuStyle.addItems(withTitles: MenuBarDisplayStyle.allCases.map(\.title))
-        menuStyle.selectItem(at: MenuBarDisplayStyle.allCases.firstIndex(of: MenuBarDisplayStyle.saved()) ?? 0)
-        let launch = NSSwitch()
-        launch.target = self
-        launch.action = #selector(toggleLogin)
-        launch.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        loginSwitch = launch
-        defer { loginSwitch = nil }
+        menuStyle.target = self; menuStyle.action = #selector(settingsMenuStyleChanged(_:))
+        settingsMenuStylePopup = menuStyle
 
-        let languageRow = PassportUI.row([
-            PassportUI.label(appText("界面语言", "App language"), color: .labelColor), NSView(), language,
+        let taskIndicator = NSPopUpButton()
+        taskIndicator.addItems(withTitles: MenuBarTaskIndicator.allCases.map(\.title))
+        taskIndicator.target = self; taskIndicator.action = #selector(settingsTaskIndicatorChanged(_:))
+        settingsTaskIndicatorPopup = taskIndicator
+
+        let appearanceCard = PassportUI.groupedCard([
+            PassportUI.settingRow(title: appText("界面语言", "App language"), control: language),
+            PassportUI.settingRow(title: appText("状态栏显示", "Menu bar display"), control: menuStyle),
+            PassportUI.settingRow(title: appText("任务运行提示", "Task indicator"), control: taskIndicator),
         ])
-        let menuStyleRow = PassportUI.row([
-            PassportUI.label(appText("状态栏显示", "Menu bar display"), color: .labelColor), NSView(), menuStyle,
+
+        // 分组 2：数据与任务来源（内联显示当前配置状态与精简路径）
+        let codexSummary = NSTextField(labelWithString: "")
+        settingsCodexSummary = codexSummary
+        let agySummary = NSTextField(labelWithString: "")
+        settingsAgySummary = agySummary
+        let sshSummary = NSTextField(labelWithString: "")
+        settingsSSHSummary = sshSummary
+
+        let codexBtn = PassportUI.button(appText("更改…", "Change…"), self, #selector(editCodexPath), kind: .secondary, compact: true)
+        let agyBtn = PassportUI.button(appText("更改…", "Change…"), self, #selector(editAgyPath), kind: .secondary, compact: true)
+        let sshBtn = PassportUI.button(appText("配置…", "Configure…"), self, #selector(editRemoteSource), kind: .secondary, compact: true)
+
+        let sourcesCard = PassportUI.groupedCard([
+            PassportUI.settingRow(title: "Codex CLI", subtitle: codexSummary, control: codexBtn),
+            PassportUI.settingRow(title: "Antigravity CLI", subtitle: agySummary, control: agyBtn),
+            PassportUI.settingRow(title: appText("远端 SSH 任务", "Remote SSH Tasks"), subtitle: sshSummary, control: sshBtn),
         ])
-        let loginRow = PassportUI.row([
-            PassportUI.label(appText("登录 Mac 时自动启动", "Launch at login"), color: .labelColor), NSView(), launch,
+
+        // 分组 3：启动与系统
+        let launch = NSSwitch()
+        launch.target = self; launch.action = #selector(toggleLogin)
+        loginSwitch = launch
+        let systemLoginBtn = PassportUI.button(appText("系统登录项", "Login Items"), self, #selector(openLoginSettings), kind: .subtle, compact: true)
+        let diagBtn = PassportUI.button(appText("运行诊断…", "Diagnostics…"), self, #selector(diagnostics), kind: .subtle, compact: true)
+        let systemActions = PassportUI.row([systemLoginBtn, diagBtn], spacing: PassportUI.Space.control)
+
+        let systemCard = PassportUI.groupedCard([
+            PassportUI.settingRow(title: appText("登录 Mac 时自动启动", "Launch at login"), control: launch),
+            PassportUI.settingRow(title: appText("系统与诊断", "System & Diagnostics"), control: systemActions),
         ])
-        let cli = PassportUI.button(appText("Codex CLI…", "Codex CLI…"), self, #selector(editCodexPath))
-        let agyCli = PassportUI.button(appText("Antigravity CLI…", "Antigravity CLI…"), self, #selector(editAgyPath))
-        let ssh = PassportUI.button(appText("SSH 任务来源…", "SSH Task Source…"), self, #selector(editRemoteSource))
-        let systemLogin = PassportUI.button(appText("系统登录项", "System Login Items"), self, #selector(openLoginSettings))
-        let contents = PassportUI.column([languageRow, menuStyleRow, loginRow, cli, agyCli, ssh, systemLogin], spacing: 12)
-        languageRow.widthAnchor.constraint(equalTo: contents.widthAnchor).isActive = true
-        menuStyleRow.widthAnchor.constraint(equalTo: contents.widthAnchor).isActive = true
-        loginRow.widthAnchor.constraint(equalTo: contents.widthAnchor).isActive = true
-        let dialog = PassportDialog(title: appText("应用设置", "App Settings"),
-            detail: appText("应用语言与卡片语言分别保存。", "App and device languages are saved separately."),
-            content: contents, confirm: appText("完成", "Done"))
-        guard dialog.run() else { return }
-        if MenuBarDisplayStyle.allCases.indices.contains(menuStyle.indexOfSelectedItem) {
-            let chosenStyle = MenuBarDisplayStyle.allCases[menuStyle.indexOfSelectedItem]
-            if chosenStyle != MenuBarDisplayStyle.saved() {
-                chosenStyle.save()
-                update()
-            }
+
+        let section1 = PassportUI.column([PassportUI.sectionTitle(appText("外观与菜单栏", "APPEARANCE & MENU BAR")), appearanceCard], spacing: 6)
+        let section2 = PassportUI.column([PassportUI.sectionTitle(appText("数据与任务来源", "SOURCES & TASKS")), sourcesCard], spacing: 6)
+        let section3 = PassportUI.column([PassportUI.sectionTitle(appText("启动与系统", "STARTUP & SYSTEM")), systemCard], spacing: 6)
+        let stack = PassportUI.column([heading, section1, section2, section3], spacing: PassportUI.Space.section)
+        let contentWidth: CGFloat = 460
+        for item in [heading, section1, section2, section3, appearanceCard, sourcesCard, systemCard] {
+            item.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
         }
-        guard AppLanguage.allCases.indices.contains(language.indexOfSelectedItem) else { return }
-        let chosen = AppLanguage.allCases[language.indexOfSelectedItem]
+        PassportUI.fill(stack, in: win.contentView!, inset: PassportUI.Space.window)
+        win.contentView?.layoutSubtreeIfNeeded()
+        let height = ceil(stack.fittingSize.height + PassportUI.Space.window * 2)
+        win.setContentSize(NSSize(width: contentWidth + PassportUI.Space.window * 2, height: height))
+        if let oldOrigin { win.setFrameOrigin(oldOrigin) } else { win.center() }
+        settingsWindow = win
+        refreshSettingsWindow()
+        if wasVisible { win.makeKeyAndOrderFront(nil) }
+    }
+
+    private func refreshSettingsWindow() {
+        guard settingsWindow != nil else { return }
+        settingsLangPopup?.selectItem(at: AppLanguage.allCases.firstIndex(of: AppLanguage.saved()) ?? 0)
+        settingsMenuStylePopup?.selectItem(at: MenuBarDisplayStyle.allCases.firstIndex(of: MenuBarDisplayStyle.saved()) ?? 0)
+        settingsTaskIndicatorPopup?.selectItem(at: MenuBarTaskIndicator.allCases.firstIndex(of: MenuBarTaskIndicator.saved()) ?? 0)
+        loginSwitch?.state = SMAppService.mainApp.status == .enabled ? .on : .off
+
+        settingsCodexSummary?.stringValue = compactDisplayPath(engine?.codex)
+        settingsCodexSummary?.textColor = engine?.codex != nil ? .secondaryLabelColor : .tertiaryLabelColor
+        settingsAgySummary?.stringValue = compactDisplayPath(engine?.agy)
+        settingsAgySummary?.textColor = engine?.agy != nil ? .secondaryLabelColor : .tertiaryLabelColor
+        if let host = engine?.remoteHost {
+            if engine?.remoteUnavailable == true {
+                settingsSSHSummary?.stringValue = appText("\(host) · 暂不可达", "\(host) · Unavailable")
+                settingsSSHSummary?.textColor = PassportUI.warning
+            } else {
+                settingsSSHSummary?.stringValue = appText("已配置 · \(host)", "Configured · \(host)")
+                settingsSSHSummary?.textColor = .secondaryLabelColor
+            }
+        } else {
+            settingsSSHSummary?.stringValue = appText("未配置（仅统计本机）", "Off (local Mac only)")
+            settingsSSHSummary?.textColor = .tertiaryLabelColor
+        }
+    }
+
+    @objc private func settingsMenuStyleChanged(_ sender: NSPopUpButton) {
+        guard MenuBarDisplayStyle.allCases.indices.contains(sender.indexOfSelectedItem) else { return }
+        let chosen = MenuBarDisplayStyle.allCases[sender.indexOfSelectedItem]
+        guard chosen != MenuBarDisplayStyle.saved() else { return }
+        chosen.save()
+        update()
+    }
+
+    @objc private func settingsTaskIndicatorChanged(_ sender: NSPopUpButton) {
+        guard MenuBarTaskIndicator.allCases.indices.contains(sender.indexOfSelectedItem) else { return }
+        let chosen = MenuBarTaskIndicator.allCases[sender.indexOfSelectedItem]
+        guard chosen != MenuBarTaskIndicator.saved() else { return }
+        chosen.save()
+        update()
+    }
+
+    @objc private func settingsLanguageChanged(_ sender: NSPopUpButton) {
+        guard AppLanguage.allCases.indices.contains(sender.indexOfSelectedItem) else { return }
+        let chosen = AppLanguage.allCases[sender.indexOfSelectedItem]
         guard chosen != AppLanguage.saved() else { return }
         chosen.save()
+        let mainWasVisible = window?.isVisible == true
         let old = window!
         buildWindow()
         buildPopover()
         window.setFrameOrigin(old.frame.origin)
         old.delegate = nil
         old.close()
+        if mainWasVisible { window.makeKeyAndOrderFront(nil) }
         NSApp.mainMenu = PassportMain.mainMenu()
         backupWindow?.refreshLanguage()
+        buildSettingsWindow()
         update()
-        showWindow()
+    }
+
+    @objc func showAppSettings() {
+        closePopover()
+        if settingsWindow == nil { buildSettingsWindow() }
+        refreshSettingsWindow()
+        NSApp.setActivationPolicy(.regular)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     private func formatted(_ date: Date?, full: Bool = false) -> String {
@@ -1057,22 +1162,22 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
                 nextExpiryLabel.textColor = .secondaryLabelColor; expiryLabel.stringValue = ""
             }
         } else { nextExpiryLabel.stringValue = appText("等待同步", "Waiting for sync"); expiryLabel.stringValue = "" }
-        pauseButton.title = engine.paused ? appText("恢复同步", "Resume Sync") : appText("暂停同步", "Pause Sync")
-        syncButton.isEnabled = !engine.paused
-        loginSwitch?.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        pauseButton?.setSymbol(engine.paused ? "play.fill" : "pause.fill",
+                               tooltip: engine.paused ? appText("恢复同步", "Resume Sync") : appText("暂停同步", "Pause Sync"))
+        syncButton?.isEnabled = !engine.paused
         let codexEnabled = engine.codex != nil
         let agyEnabled = engine.agy != nil
         codexCardView?.isHidden = !codexEnabled
         geminiCardView?.isHidden = !agyEnabled
         let approval = SMAppService.mainApp.status == .requiresApproval ? appText("请在系统登录项中允许 Passport Sync", "Allow Passport Sync in System Login Items.") : nil
-        let noServices = !codexEnabled && !agyEnabled ? appText("尚未启用 Codex 或 Gemini，请在「应用设置」中配置至少一个 CLI。", "Neither Codex nor Gemini is enabled. Configure at least one CLI in App Settings.") : nil
+        let noServices = !codexEnabled && !agyEnabled ? appText("尚未启用 Codex 或 Gemini，请在「偏好设置」中配置至少一个 CLI。", "Neither Codex nor Gemini is enabled. Configure at least one CLI in Settings.") : nil
         let hint = engine.connectionHint
         errorLabel.stringValue = firmwareOperation != nil ? firmwareProgress?.message ?? "" : noServices ?? hint ?? engine.error ?? engine.agyError ?? approval ?? ""
-        errorLabel.textColor = (hint == nil && noServices == nil) ? .systemOrange : .secondaryLabelColor
-        errorLabel.isHidden = errorLabel.stringValue.isEmpty
+        errorLabel.textColor = (hint == nil && noServices == nil) ? PassportUI.warning : .secondaryLabelColor
+        errorBanner?.isHidden = errorLabel.stringValue.isEmpty
         if let stack = mainStack {
             window.contentView?.layoutSubtreeIfNeeded()
-            let targetHeight = max(260, ceil(stack.fittingSize.height + 32))
+            let targetHeight = max(240, ceil(stack.fittingSize.height + 34))
             if abs(window.contentRect(forFrameRect: window.frame).height - targetHeight) > 4 {
                 var frame = window.frame
                 let delta = targetHeight - window.contentRect(forFrameRect: frame).height
@@ -1081,9 +1186,13 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
                 window.setFrame(frame, display: true)
             }
         }
-        connectionLabel.stringValue = "● " + connectionLabel.stringValue
-        connectionLabel.textColor = engine.connected && !engine.paused ? accent : .secondaryLabelColor
+        let plainStatus = connectionLabel.stringValue
+        let online = engine.connected && !engine.paused
+        statusPill?.update(text: plainStatus, active: online)
+        connectionLabel.stringValue = "● " + plainStatus
+        connectionLabel.textColor = online ? accent : .secondaryLabelColor
         runtimeLabel.stringValue = "v\(appVersion)  ·  \(sourceCommit.prefix(7))"
+        refreshSettingsWindow()
         let local = engine.localTasks.map(String.init) ?? "—"
         if let host = engine.remoteHost {
             let remote = engine.remoteTasks.map(String.init) ?? (engine.remoteUnavailable ? appText("未同步", "Unavailable") : "—")
@@ -1114,7 +1223,7 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         persistDiagnostic()
     }
 
-    private func menuBarSlot(prefix: String, windows: [QuotaWindow], stale: Bool) -> MenuBarSlot {
+    private func menuBarSlot(prefix: String, windows: [QuotaWindow], stale: Bool, isActive: Bool) -> MenuBarSlot {
         let now = Date().timeIntervalSince1970
         let active = windows.filter { $0.minutes > 0 }
         let first = active.first
@@ -1126,18 +1235,21 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             primary: first.map { Int($0.remaining) },
             secondary: second.map { Int($0.remaining) },
             primaryStale: firstStale,
-            secondaryStale: secondStale
+            secondaryStale: secondStale,
+            isActive: isActive
         )
     }
 
-    private func singleServiceMenuSlots(windows: [QuotaWindow], stale: Bool) -> (MenuBarSlot, MenuBarSlot?) {
+    private func singleServiceMenuSlots(windows: [QuotaWindow], stale: Bool, isActive: Bool) -> (MenuBarSlot, MenuBarSlot?) {
         let active = windows.filter { $0.minutes > 0 }
         let now = Date().timeIntervalSince1970
         let s0 = stale || (active.first.map { $0.resetAt > 0 && now >= Double($0.resetAt) } ?? false)
         let s1 = stale || (active.count > 1 && active[1].resetAt > 0 && now >= Double(active[1].resetAt))
-        let top = MenuBarSlot(prefix: "5h", primary: active.first.map { Int($0.remaining) }, secondary: nil, primaryStale: s0, secondaryStale: false)
+        let top = MenuBarSlot(prefix: "5h", primary: active.first.map { Int($0.remaining) }, secondary: nil,
+                              primaryStale: s0, secondaryStale: false, isActive: isActive)
         let bottom = active.count > 1
-            ? MenuBarSlot(prefix: "7d", primary: Int(active[1].remaining), secondary: nil, primaryStale: s1, secondaryStale: false)
+            ? MenuBarSlot(prefix: "7d", primary: Int(active[1].remaining), secondary: nil,
+                          primaryStale: s1, secondaryStale: false, isActive: isActive)
             : nil
         return (top, bottom)
     }
@@ -1149,22 +1261,25 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let agyWindows = engine.latestAgy?.windows ?? []
         let codexEnabled = engine.codex != nil
         let agyEnabled = engine.agy != nil
-        let hasActive = Int(engine.activeTasks ?? 0) + Int(engine.activeAgyTasks ?? 0) > 0
+        let codexActive = (engine.activeTasks ?? 0) > 0
+        let agyActive = (engine.activeAgyTasks ?? 0) > 0
         let top: MenuBarSlot
         let bottom: MenuBarSlot?
         if codexEnabled && agyEnabled {
-            top = menuBarSlot(prefix: "C", windows: codexWindows, stale: codexStale)
-            bottom = menuBarSlot(prefix: "G", windows: agyWindows, stale: agyStale)
+            top = menuBarSlot(prefix: "C", windows: codexWindows, stale: codexStale, isActive: codexActive)
+            bottom = menuBarSlot(prefix: "G", windows: agyWindows, stale: agyStale, isActive: agyActive)
         } else if codexEnabled {
-            (top, bottom) = singleServiceMenuSlots(windows: codexWindows, stale: codexStale)
+            (top, bottom) = singleServiceMenuSlots(windows: codexWindows, stale: codexStale, isActive: codexActive)
         } else if agyEnabled {
-            (top, bottom) = singleServiceMenuSlots(windows: agyWindows, stale: agyStale)
+            (top, bottom) = singleServiceMenuSlots(windows: agyWindows, stale: agyStale, isActive: agyActive)
         } else {
             top = MenuBarSlot(prefix: "P", primary: nil, secondary: nil, primaryStale: true, secondaryStale: true)
             bottom = nil
         }
         button.image = passportMenuBarImage(style: codexEnabled || agyEnabled ? style : .iconOnly,
-                                            top: top, bottom: bottom, hasActiveTasks: hasActive)
+                                            top: top, bottom: bottom,
+                                            dualService: codexEnabled && agyEnabled,
+                                            taskIndicator: MenuBarTaskIndicator.saved())
         button.toolTip = "Passport Sync · \(connectionLabel.stringValue) · \(syncLabel.stringValue)" + tasks + agyTasks
     }
 
@@ -1283,7 +1398,13 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private func alert(_ message: String) {
         _ = PassportDialog(title: "Passport Sync", detail: message).run()
     }
-    @objc private func syncNow() { engine.refresh(); engine.refreshAgy(forceCredits: true); engine.refreshRemoteTasks() }
+    @objc private func syncNow() {
+        syncButton?.spinOnce()
+        popoverSyncButton?.spinOnce()
+        engine.refresh()
+        engine.refreshAgy(forceCredits: true)
+        engine.refreshRemoteTasks()
+    }
     @objc private func togglePause() { engine.setPaused(!engine.paused) }
     @objc private func toggleLogin() {
         do {
@@ -1306,9 +1427,9 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         update()
     }
     @objc private func editAgyPath() {
-        let field = NSTextField(string: engine.agy ?? defaultAntigravityExecutable() ?? "")
-        field.placeholderString = "~/.local/bin/agy"
-        field.setAccessibilityLabel(appText("Antigravity CLI 路径", "Antigravity CLI path"))
+        let field = PassportUI.inputField(value: engine.agy ?? defaultAntigravityExecutable() ?? "",
+                                          placeholder: "~/.local/bin/agy",
+                                          accessibilityLabel: appText("Antigravity CLI 路径", "Antigravity CLI path"))
         let instructions = appText("填写 agy 可执行文件完整路径以同步 Gemini 额度、AI 点数与任务；留空关闭 Gemini 同步。", "Enter the full path to the agy CLI to sync Gemini quota, AI Credits and tasks. Leave empty to disable.")
         var detail = instructions
         while PassportDialog(title: appText("连接 Antigravity CLI", "Connect Antigravity CLI"), detail: detail, content: field,
@@ -1317,32 +1438,36 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             if path.isEmpty {
                 UserDefaults.standard.set("", forKey: "agyPath")
                 engine.setAgyPath(nil)
+                update()
                 return
             }
             if isCodexExecutable(path) {
                 UserDefaults.standard.set(path, forKey: "agyPath")
                 engine.setAgyPath(path)
+                update()
                 return
             }
             detail = appText("该位置没有可执行文件。\n\(instructions)", "No executable was found at that path.\n\(instructions)")
         }
     }
     @objc private func editRemoteSource() {
-        let field = NSTextField(string: engine.remoteHost ?? "")
-        field.placeholderString = appText("SSH 别名或主机名", "SSH alias or hostname")
-        field.setAccessibilityLabel(appText("SSH 别名或主机名", "SSH alias or hostname"))
+        let field = PassportUI.inputField(value: engine.remoteHost ?? "",
+                                          placeholder: appText("SSH 别名或主机名", "SSH alias or hostname"),
+                                          accessibilityLabel: appText("SSH 别名或主机名", "SSH alias or hostname"))
         var detail = appText("填写终端可以免交互连接的 SSH 别名或主机名。留空仅统计这台 Mac。", "Enter an SSH alias or hostname that connects without interactive prompts. Leave it empty to count tasks on this Mac.")
         while PassportDialog(title: appText("SSH 任务来源", "SSH Task Source"), detail: detail, content: field,
                              confirm: appText("保存", "Save"), cancel: appText("取消", "Cancel")).run() {
             let host = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if host.isEmpty || isValidSSHHost(host) {
                 engine.setRemoteHost(host.isEmpty ? nil : host)
+                update()
                 return
             }
             detail = appText("请输入 SSH 别名或主机名。用户名、端口和跳板机可在 ~/.ssh/config 配置。", "Enter an SSH alias or hostname. Configure user, port and jump host in ~/.ssh/config.")
         }
     }
     @objc private func diagnostics() {
+        closePopover(animated: false)
         let rows: [(String, String)] = [
             (appText("版本", "Version"), "\(appVersion) · \(sourceCommit.prefix(7))"),
             (appText("卡片", "Device"), engine.connectionTitle),
@@ -1368,6 +1493,7 @@ final class ManagementApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         } catch { alert(appText("停用失败：\(error.localizedDescription)", "Unable to disable background sync: \(error.localizedDescription)")) }
     }
     @objc private func uninstall() {
+        closePopover(animated: false)
         let clear = NSButton(checkboxWithTitle: appText("同时清理本机配对选择、偏好和日志", "Also clear local pairing selections, preferences and logs"), target: nil, action: nil)
         guard PassportDialog(title: appText("卸载 Passport Sync", "Uninstall Passport Sync"), detail: appText("停止同步并移除登录启动和应用。", "Stop sync and remove the application and its login item."),
                              content: clear, confirm: appText("卸载", "Uninstall"), cancel: appText("取消", "Cancel"), destructive: true).run() else { return }

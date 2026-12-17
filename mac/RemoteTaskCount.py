@@ -24,10 +24,19 @@ INPUT_EN = re.compile(
 )
 OPTION_BC = re.compile(r"^(?:[-*]\s*)?\**[BC][.、)）]")
 OPTION_A = re.compile(r"(?:^|\n)(?:[-*]\s*)?\**A[.、)）]")
-BG_TASK_START = re.compile(r"Tool is running as a background task with task id: (\S+)")
-SUBAGENT_START = re.compile(r'Created the following subagent:[\s\S]*?"conversationId"\s*:\s*"([^"]+)"')
+BG_TASK_START = re.compile(r"^Tool is running as a background task with task id: (\S+)")
+SUBAGENT_START = re.compile(r'^Created the following subagent:\n\{[\s\S]*?"conversationId"\s*:\s*"([^"]+)"')
 BG_TASK_END = re.compile(r'Task id "([^"]+)"')
 SYSTEM_SENDER = re.compile(r"sender=(\S+)")
+
+
+def _strip_tool_headers(text):
+    while text.startswith("Created At: ") or text.startswith("Completed At: "):
+        nl = text.find("\n")
+        if nl < 0:
+            return ""
+        text = text[nl + 1:]
+    return text
 
 
 def _strip_code_and_urls(text):
@@ -204,6 +213,7 @@ def agy_task_snapshot(home, now):
             continue
         last = None
         open_tasks = set()
+        open_subagents = set()
         for row in tail_lines:
             try:
                 parsed = json.loads(row)
@@ -216,22 +226,23 @@ def agy_task_snapshot(home, now):
             step_status = parsed.get("status")
             content = parsed.get("content") if isinstance(parsed.get("content"), str) else ""
             if step_type == "GENERIC" and step_status == "RUNNING":
-                match = BG_TASK_START.search(content)
+                match = BG_TASK_START.match(_strip_tool_headers(content))
                 if match:
                     open_tasks.add(match.group(1))
-            elif step_type == "GENERIC" and "Created the following subagent:" in content:
-                match = SUBAGENT_START.search(content)
+            elif step_type == "GENERIC" and step_status == "DONE":
+                match = SUBAGENT_START.match(_strip_tool_headers(content))
                 if match:
-                    open_tasks.add(match.group(1))
+                    open_subagents.add(match.group(1))
             elif step_type == "SYSTEM_MESSAGE":
                 match = BG_TASK_END.search(content)
                 if match:
                     open_tasks.discard(match.group(1))
                 sender = SYSTEM_SENDER.search(content)
                 if sender:
-                    open_tasks.discard(sender.group(1))
+                    open_subagents.discard(sender.group(1))
             elif step_status in ("ERROR", "CANCELLED", "CANCELED"):
                 open_tasks.clear()
+                open_subagents.clear()
         if not last:
             continue
         tool_calls = last.get("tool_calls") or []
@@ -239,7 +250,7 @@ def agy_task_snapshot(home, now):
         is_ask_question = last.get("type") == "PLANNER_RESPONSE" and any(
             isinstance(tc, dict) and tc.get("name") == "ask_question" for tc in tool_calls
         )
-        is_terminal = (not open_tasks) and last.get("type") == "PLANNER_RESPONSE" and status in (None, "DONE") and not tool_calls
+        is_terminal = (not open_tasks and not open_subagents) and last.get("type") == "PLANNER_RESPONSE" and status in (None, "DONE") and not tool_calls
         is_aborted = status in ("ERROR", "CANCELLED", "CANCELED")
         if is_terminal or is_ask_question:
             # created_at 记录模型开始生成时间，用文件落盘 mtime 准确反映回复结束时刻。
